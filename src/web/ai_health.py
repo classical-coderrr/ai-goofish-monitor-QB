@@ -155,6 +155,14 @@ def _resolve_effective_ai_config(
                 )
 
         extra_config = user_api_config.get("extra_config") if isinstance(user_api_config.get("extra_config"), dict) else {}
+        ai_provider = str(
+            payload.get("AI_PROVIDER") or extra_config.get("AI_PROVIDER") or "openai_compatible"
+        ).strip().lower()
+        codex_model_name = str(
+            payload.get("CODEX_MODEL_NAME")
+            if "CODEX_MODEL_NAME" in payload
+            else extra_config.get("CODEX_MODEL_NAME") or ""
+        ).strip()
         api_key = str(payload.get("OPENAI_API_KEY") or user_api_config.get("api_key") or "").strip()
         base_url = str(payload.get("OPENAI_BASE_URL") or user_api_config.get("api_base_url") or "").strip()
         model_name = str(payload.get("OPENAI_MODEL_NAME") or user_api_config.get("model") or "").strip()
@@ -182,6 +190,8 @@ def _resolve_effective_ai_config(
             "source": "postgres_user_config",
             "source_label": "当前用户配置（PostgreSQL）",
             "owner_id": user_id,
+            "ai_provider": ai_provider,
+            "codex_model_name": codex_model_name,
             "config_id": str(user_api_config.get("id") or ""),
             "config_revision": _resolve_nonnegative_int(user_api_config.get("config_revision"), 0),
             "api_key": api_key,
@@ -199,6 +209,15 @@ def _resolve_effective_ai_config(
     api_key = str(payload.get("OPENAI_API_KEY") or src.config.API_KEY() or "").strip()
     base_url = str(payload.get("OPENAI_BASE_URL") or src.config.BASE_URL() or "").strip()
     model_name = str(payload.get("OPENAI_MODEL_NAME") or src.config.MODEL_NAME() or "").strip()
+    ai_provider = str(
+        payload.get("AI_PROVIDER") or src.config.get_env_value("AI_PROVIDER", "openai_compatible")
+        or "openai_compatible"
+    ).strip().lower()
+    codex_model_name = str(
+        payload.get("CODEX_MODEL_NAME")
+        if "CODEX_MODEL_NAME" in payload
+        else src.config.get_env_value("CODEX_MODEL_NAME", "") or ""
+    ).strip()
 
     proxy_url = payload.get("PROXY_URL")
     if proxy_url in (None, ""):
@@ -220,6 +239,8 @@ def _resolve_effective_ai_config(
         "source": "env_global_config",
         "source_label": "全局配置（.env）",
         "owner_id": "",
+        "ai_provider": ai_provider,
+        "codex_model_name": codex_model_name,
         "api_key": api_key,
         "api_key_set": bool(api_key),
         "base_url": base_url,
@@ -239,6 +260,16 @@ def _resolve_config_state(config: Dict[str, Any]) -> Dict[str, Any]:
     base_url_set = bool(config.get("base_url_set"))
     model_name_set = bool(config.get("model_name_set"))
 
+    if config.get("ai_provider") == "codex":
+        return {
+            "ready": True,
+            "message": "已选择本机 Codex CLI；请使用“测试连接”确认 CLI 已登录。",
+            "ai_provider": "codex",
+            "api_key_set": api_key_set,
+            "base_url_set": base_url_set,
+            "model_name_set": model_name_set,
+        }
+
     missing_items = []
     if not api_key_set:
         missing_items.append("API Key")
@@ -256,6 +287,7 @@ def _resolve_config_state(config: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "ready": config_ready,
         "message": message,
+        "ai_provider": config.get("ai_provider") or "openai_compatible",
         "api_key_set": api_key_set,
         "base_url_set": base_url_set,
         "model_name_set": model_name_set,
@@ -503,14 +535,23 @@ def _default_health_snapshot(config: Dict[str, Any], config_state: Dict[str, Any
         "source_label": config.get("source_label"),
         "owner_id": config.get("owner_id") or "",
         "config": {
+            "ai_provider": config.get("ai_provider") or "openai_compatible",
             "api_key_set": bool(config_state.get("api_key_set")),
             "base_url_set": bool(config_state.get("base_url_set")),
             "model_name_set": bool(config_state.get("model_name_set")),
             "ready": bool(config_state.get("ready")),
             "message": str(config_state.get("message") or ""),
         },
-        "web_test": _build_probe_result(success=None, level="unknown", message="尚未检测。"),
-        "backend_test": _build_probe_result(success=None, level="unknown", message="尚未检测。"),
+        "web_test": _build_probe_result(
+            success=None,
+            level="unknown",
+            message="Codex CLI 使用“测试连接”检查。" if config.get("ai_provider") == "codex" else "尚未检测。",
+        ),
+        "backend_test": _build_probe_result(
+            success=None,
+            level="unknown",
+            message="Codex CLI 使用“测试连接”检查。" if config.get("ai_provider") == "codex" else "尚未检测。",
+        ),
         "vision_capability": _build_vision_result(status="unknown", level="unknown", message="尚未检测。"),
         "overall_level": overall["level"],
         "overall_label": overall["label"],
@@ -612,6 +653,7 @@ def get_ai_health_snapshot(user: Optional[dict]) -> Dict[str, Any]:
     cached["source_label"] = config.get("source_label")
     cached["owner_id"] = config.get("owner_id") or ""
     cached["config"] = {
+        "ai_provider": config.get("ai_provider") or "openai_compatible",
         "api_key_set": bool(config_state.get("api_key_set")),
         "base_url_set": bool(config_state.get("base_url_set")),
         "model_name_set": bool(config_state.get("model_name_set")),
@@ -639,6 +681,9 @@ async def run_ai_health_check(
     snapshot = _default_health_snapshot(config, config_state)
 
     if not config_state.get("ready"):
+        return snapshot
+
+    if config.get("ai_provider") == "codex":
         return snapshot
 
     start_identity = _cache_identity(config)
@@ -681,6 +726,7 @@ async def run_ai_health_check(
         "source_label": config.get("source_label"),
         "owner_id": config.get("owner_id") or "",
         "config": {
+            "ai_provider": config.get("ai_provider") or "openai_compatible",
             "api_key_set": bool(config_state.get("api_key_set")),
             "base_url_set": bool(config_state.get("base_url_set")),
             "model_name_set": bool(config_state.get("model_name_set")),
@@ -745,12 +791,18 @@ def get_portable_launcher_ai_health(user: Optional[dict]) -> Dict[str, Any]:
     current = _current_postgres_ai_config(user)
     config_id = str((current or {}).get("id") or "")
     config_revision = _resolve_nonnegative_int((current or {}).get("config_revision"), 0)
+    current_extra = current.get("extra_config") if isinstance(current, dict) and isinstance(current.get("extra_config"), dict) else {}
     required_configured = bool(
         current
-        and str(current.get("api_key") or "").strip()
-        and str(current.get("api_base_url") or "").strip()
-        and str(current.get("model") or "").strip()
-        and not current.get("api_key_invalid")
+        and (
+            str(current_extra.get("AI_PROVIDER") or "openai_compatible").strip().lower() == "codex"
+            or (
+                str(current.get("api_key") or "").strip()
+                and str(current.get("api_base_url") or "").strip()
+                and str(current.get("model") or "").strip()
+                and not current.get("api_key_invalid")
+            )
+        )
     )
 
     response = {
@@ -1080,6 +1132,17 @@ async def _perform_portable_ai_manual_test(
     else:
         config = _resolve_effective_ai_config(
             user, overrides=overrides, persisted_config=saved_config_snapshot,
+        )
+
+    if config.get("ai_provider") == "codex":
+        from src.codex_provider import CodexProvider
+
+        selected_model = overrides.get("CODEX_MODEL_NAME") if "CODEX_MODEL_NAME" in overrides else config.get("codex_model_name")
+        test_result = await CodexProvider(model_name=str(selected_model or "")).test_connection()
+        return _manual_test_result(
+            "success" if test_result.get("success") is True else "error",
+            str(test_result.get("message") or "Codex CLI 连接测试失败。"),
+            test_result.get("latency_ms"),
         )
 
     # The manual path pins the provider hostname to its validated public IP.
