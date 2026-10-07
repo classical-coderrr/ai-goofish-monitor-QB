@@ -424,13 +424,22 @@ docker pull ghcr.io/banbanzhige/ai-goofish-monitor-qb:latest
 
 | 配置项 | 说明 | 必需 |
 |--------|------|------|
-| `OPENAI_API_KEY` | AI 模型 API Key | ✅ |
-| `OPENAI_BASE_URL` | API 接口地址（兼容 OpenAI 格式） | ✅ |
-| `OPENAI_MODEL_NAME` | 多模态模型名称（如 `gpt-4o`、`doubao-seed-1-8-251228`） | ✅ |
-| `tokens上限字段名` | Token 输出上限字段（豆包：`max_completion_tokens`，OpenAI：`max_tokens`） | ✅ |
-| `tokens上限` | **v0.9.9 必须设置**，推荐 **10000** 起 | ✅ |
+| `AI_PROVIDER` | `openai_compatible`（默认）或 `codex`（本地 CLI） | ❌ |
+| `OPENAI_API_KEY` | AI 服务商 API Key（使用 `openai_compatible` 时） | 条件必需 |
+| `OPENAI_BASE_URL` | OpenAI 兼容 API 地址（使用 `openai_compatible` 时） | 条件必需 |
+| `OPENAI_MODEL_NAME` | API 端点提供的模型名称（使用 `openai_compatible` 时） | 条件必需 |
+| `tokens上限字段名` | API 模式的 Token 输出上限字段（豆包：`max_completion_tokens`，OpenAI：`max_tokens`） | API 模式必需 |
+| `tokens上限` | API 模式的输出上限；**v0.9.9 推荐设置 10000 起** | API 模式必需 |
 | `闲鱼账号` | 手机扫码 或 [Chrome 插件](https://chromewebstore.google.com/detail/xianyu-login-state-extrac/eidlpfjiodpigmfcahkmlenhppfklcoa) 获取 | ✅ |
 | `通知渠道 Token` | 企业微信、Telegram、钉钉等（可选） | ❌ |
+
+#### 本地 Codex CLI（可选）
+
+在运行 Python 服务的环境安装并登录 [Codex CLI](https://developers.openai.com/codex/cli/)，然后在此页将 AI 调用方式选为“本机 Codex CLI”。`CODEX_CLI_COMMAND` 可指定服务端 CLI 路径；模型可在网页按用户选择，留空时使用服务端 `CODEX_MODEL_NAME` 或 CLI 默认模型。网页上的“测试连接”会发送一次真实请求，可能消耗 Codex 额度。Docker 部署时，Codex CLI 必须能从服务容器内启动。
+
+商品分析和分析标准生成会直接启动一次 `codex exec`，商品图片先下载到临时目录再作为本地图片附件传入。CLI 使用只读沙箱，并关闭本地 shell 工具、联网搜索、集成工具和多 Agent；临时图片在分析结束后清理。默认最多 5 张、每张最多 10 MiB。图片下载只允许 `alicdn.com`、`tbcdn.cn`、`taobao.com` 及其子域名，下载失败的图片会跳过。Codex CLI 调用失败时不会自动切回 API 服务商。
+
+PostgreSQL 模式把调用方式和模型选择按用户保存；多个用户共用运行 Python 服务的本机 Codex CLI 登录身份。非 PostgreSQL 模式可在网页全局切换，或通过 `.env` 中的 `AI_PROVIDER` 设置默认值。
 
 ---
 

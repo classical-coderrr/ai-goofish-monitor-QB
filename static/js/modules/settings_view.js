@@ -477,6 +477,57 @@ async function initializeSettingsView() {
     await initializeModelManagementPanels();
 
     const aiForm = document.getElementById('ai-settings-form');
+    const syncAiProviderFields = () => {
+        if (!aiForm) return;
+        const provider = aiForm.querySelector('#ai-provider')?.value || 'openai_compatible';
+        const useCodex = provider === 'codex';
+        aiForm.querySelectorAll('[data-ai-provider-api-only]').forEach((element) => {
+            element.hidden = useCodex;
+        });
+        aiForm.querySelectorAll('[data-ai-provider-codex-only]').forEach((element) => {
+            element.hidden = !useCodex;
+        });
+        const apiKeyInput = aiForm.querySelector('#openai-api-key');
+        const baseUrlInput = aiForm.querySelector('#openai-base-url');
+        const modelInput = aiForm.querySelector('#openai-model-name');
+        if (apiKeyInput) apiKeyInput.required = !useCodex && !Boolean(aiSettings?.OPENAI_API_KEY_SET);
+        if (baseUrlInput) baseUrlInput.required = !useCodex;
+        if (modelInput) modelInput.required = !useCodex;
+    };
+    const providerSelect = aiForm?.querySelector('#ai-provider');
+    if (providerSelect) {
+        providerSelect.addEventListener('change', syncAiProviderFields);
+        syncAiProviderFields();
+    }
+    const codexModelPreset = aiForm?.querySelector('#codex-model-preset');
+    const codexModelInput = aiForm?.querySelector('#codex-model-name');
+    const codexCustomModelInput = aiForm?.querySelector('#codex-custom-model-name');
+    const codexCustomModelGroup = aiForm?.querySelector('#codex-custom-model-group');
+    const syncCodexModelSelection = () => {
+        if (!codexModelPreset || !codexModelInput) return;
+        if (codexCustomModelGroup) codexCustomModelGroup.hidden = codexModelPreset.value !== 'custom';
+        if (codexModelPreset.value === 'gpt-6-luna') {
+            codexModelInput.value = 'gpt-6-luna';
+        } else if (codexModelPreset.value === 'custom') {
+            codexModelInput.value = codexCustomModelInput?.value.trim() || '';
+        } else {
+            codexModelInput.value = '';
+        }
+    };
+    const applyCodexModelName = (modelName) => {
+        if (!codexModelPreset || !codexModelInput) return;
+        const normalizedModelName = String(modelName || '').trim();
+        codexModelPreset.value = normalizedModelName === 'gpt-6-luna'
+            ? 'gpt-6-luna'
+            : (normalizedModelName ? 'custom' : '');
+        if (codexCustomModelInput) {
+            codexCustomModelInput.value = codexModelPreset.value === 'custom' ? normalizedModelName : '';
+        }
+        syncCodexModelSelection();
+    };
+    codexModelPreset?.addEventListener('change', syncCodexModelSelection);
+    codexCustomModelInput?.addEventListener('input', syncCodexModelSelection);
+    syncCodexModelSelection();
     const applyAiSettingsToForm = (aiSettings) => {
         if (!aiForm || !aiSettings || typeof aiSettings !== 'object') return;
         const setValue = (selector, value) => {
@@ -485,6 +536,8 @@ async function initializeSettingsView() {
                 element.value = value ?? '';
             }
         };
+        setValue('#ai-provider', aiSettings.AI_PROVIDER || 'openai_compatible');
+        applyCodexModelName(aiSettings.CODEX_MODEL_NAME || '');
         setValue('#openai-base-url', aiSettings.OPENAI_BASE_URL || '');
         setValue('#openai-model-name', aiSettings.OPENAI_MODEL_NAME || '');
         setValue('#ai-max-tokens-param-name', aiSettings.AI_MAX_TOKENS_PARAM_NAME || '');
@@ -505,6 +558,7 @@ async function initializeSettingsView() {
                 apiKeyInput.placeholder = '已迁移或已设置，留空不修改';
             }
         }
+        syncAiProviderFields();
     };
     const applyProxySettingsToForm = (proxySettings) => {
         if (!proxyForm || !proxySettings || typeof proxySettings !== 'object') return;
@@ -642,7 +696,8 @@ async function initializeSettingsView() {
         };
         const visionLabel = visionLabelMap[vision.status] || '未知';
 
-        lines.push(`AI API 可用性：${overallLabel}${overallMessage ? ` - ${overallMessage}` : ''}`);
+        const providerLabel = health.config?.ai_provider === 'codex' ? 'Codex CLI 可用性' : 'AI API 可用性';
+        lines.push(`${providerLabel}：${overallLabel}${overallMessage ? ` - ${overallMessage}` : ''}`);
         lines.push(`配置来源：${sourceLabel}`);
         lines.push(formatProbe('Web连通性', webTest));
         lines.push(formatProbe('后端连通性', backendTest));
@@ -669,8 +724,15 @@ async function initializeSettingsView() {
                 }
                 settings[convertedKey] = value || '';
             }
-            settings.AI_PARAMETER_FALLBACK_ENABLED = formData.get('AI_PARAMETER_FALLBACK_ENABLED') === 'on';
-            settings.AI_REASONING_FALLBACK_ENABLED = formData.get('AI_REASONING_FALLBACK_ENABLED') === 'on';
+            const selectedProvider = formData.get('AI_PROVIDER') === 'codex' ? 'codex' : 'openai_compatible';
+            settings.AI_PROVIDER = selectedProvider;
+            if (selectedProvider === 'codex') {
+                ['OPENAI_API_KEY', 'OPENAI_BASE_URL', 'OPENAI_MODEL_NAME', 'AI_MAX_TOKENS_PARAM_NAME', 'AI_MAX_TOKENS_LIMIT', 'AI_PARAMETER_FALLBACK_ENABLED', 'AI_REASONING_FALLBACK_ENABLED'].forEach((key) => delete settings[key]);
+            } else {
+                delete settings.CODEX_MODEL_NAME;
+                settings.AI_PARAMETER_FALLBACK_ENABLED = formData.get('AI_PARAMETER_FALLBACK_ENABLED') === 'on';
+                settings.AI_REASONING_FALLBACK_ENABLED = formData.get('AI_REASONING_FALLBACK_ENABLED') === 'on';
+            }
 
             const portableSettings = isPortableRevision(aiSettings);
             if (portableSettings) {
@@ -701,16 +763,16 @@ async function initializeSettingsView() {
             } else if (result) {
                 Notification.success(result.message || "AI设置已保存！");
                 if (!portableSettings) await updateAiGenericToggleSettings(genericToggleSettings);
-                if (!portableSettings) {
-                    await checkAIHealth(
-                        { check_vision: genericToggleSettings.AI_VISION_ENABLED === true },
-                        { silent: true }
-                    );
-                } else {
+                if (portableSettings) {
                     const latest = await refreshPortableSettings(['ai']);
                     if (!latest.aiSettings || !latest.proxySettings) {
                         Notification.error('AI配置已保存，但未能完整刷新配置版本。请刷新页面后再继续保存。');
                     }
+                } else if (selectedProvider !== 'codex') {
+                    await checkAIHealth(
+                        { check_vision: genericToggleSettings.AI_VISION_ENABLED === true },
+                        { silent: true }
+                    );
                 }
 
                 // 刷新系统状态检查
@@ -735,6 +797,13 @@ async function initializeSettingsView() {
                     }
                     settings[key] = value || '';
                 }
+                const selectedProvider = formData.get('AI_PROVIDER') === 'codex' ? 'codex' : 'openai_compatible';
+                settings.AI_PROVIDER = selectedProvider;
+                if (selectedProvider === 'codex') {
+                    ['OPENAI_API_KEY', 'OPENAI_BASE_URL', 'OPENAI_MODEL_NAME', 'AI_MAX_TOKENS_PARAM_NAME', 'AI_MAX_TOKENS_LIMIT'].forEach((key) => delete settings[key]);
+                } else {
+                    delete settings.CODEX_MODEL_NAME;
+                }
 
                 // 测试时仅在填写时传递tokens上限，避免空值被强制兜底
                 const tokensLimitInput = (formData.get('AI_MAX_TOKENS_LIMIT') || '').toString().trim();
@@ -751,11 +820,16 @@ async function initializeSettingsView() {
                 const results = [];
                 const portableSettings = isPortableRevision(aiSettings);
                 if (portableSettings) {
+                    syncAiProviderFields();
                     if (!aiForm.reportValidity()) return;
-                    const target = String(settings.OPENAI_BASE_URL || '').trim() || '未填写 Base URL';
-                    const model = String(settings.OPENAI_MODEL_NAME || '').trim() || '未填写模型名称';
+                    const target = selectedProvider === 'codex'
+                        ? '运行服务的本机 Codex CLI'
+                        : (String(settings.OPENAI_BASE_URL || '').trim() || '未填写 Base URL');
+                    const model = selectedProvider === 'codex'
+                        ? (String(settings.CODEX_MODEL_NAME || '').trim() || 'Codex CLI 默认模型')
+                        : (String(settings.OPENAI_MODEL_NAME || '').trim() || '未填写模型名称');
                     const confirmed = window.confirm(
-                        `即将向以下 AI 服务发送真实测试请求：\n目标：${target}\n模型：${model}\n\n该请求可能产生费用，服务商可能会处理请求内容。测试使用当前表单草稿，不会自动保存配置，也不会自动重试。确认继续吗？`
+                        `即将向以下 AI 服务发送一次真实测试请求：\n目标：${target}\n模型：${model}\n\n请求可能消耗 API 或 Codex 额度。测试使用当前表单草稿，不会自动保存配置，也不会自动重试。确认继续吗？`
                     );
                     if (!confirmed) return;
 
@@ -808,18 +882,23 @@ async function initializeSettingsView() {
                             }
                         }
 
-                        const health = await checkAIHealth(
-                            {
-                                check_vision: genericToggleSettings.AI_VISION_ENABLED === true,
-                                run_web: true,
-                                run_backend: true,
-                            },
-                            { silent: true }
-                        );
-                        if (health) {
-                            results.push(...buildAiHealthSummaryLines(health));
+                        if (selectedProvider === 'codex') {
+                            const testResult = await testAISettings(settings, { silent: true });
+                            results.push(testResult?.message || 'Codex CLI 测试请求失败：接口无响应。');
                         } else {
-                            results.push('AI可用性检测失败：接口无响应。');
+                            const health = await checkAIHealth(
+                                {
+                                    check_vision: genericToggleSettings.AI_VISION_ENABLED === true,
+                                    run_web: true,
+                                    run_backend: true,
+                                },
+                                { silent: true }
+                            );
+                            if (health) {
+                                results.push(...buildAiHealthSummaryLines(health));
+                            } else {
+                                results.push('AI可用性检测失败：接口无响应。');
+                            }
                         }
                     }
                 } catch (error) {

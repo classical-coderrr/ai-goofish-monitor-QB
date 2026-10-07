@@ -38,6 +38,7 @@ REQUIRED_POSTGRES_TABLES = ("users", "user_groups", "user_group_members", "group
 _NOTIFICATION_SECRET_KEYS = {"GOTIFY_TOKEN", "WX_SECRET", "TELEGRAM_BOT_TOKEN", "DINGTALK_SECRET", "NTFY_TOKEN"}
 _GENERIC_SECRET_KEYS = {"WEB_PASSWORD"}
 _AI_SECRET_KEYS = {"OPENAI_API_KEY"}
+_AI_PROVIDERS = {"openai_compatible", "codex"}
 _PROXY_SETTING_KEYS = [
     "PROXY_URL",
     "PROXY_AI_ENABLED",
@@ -299,6 +300,9 @@ def _build_ai_settings_from_user_api_config(user_api_config: dict) -> dict:
     """将用户API配置转换为AI设置响应结构。"""
     config_data = user_api_config if isinstance(user_api_config, dict) else {}
     extra_config = config_data.get("extra_config") if isinstance(config_data.get("extra_config"), dict) else {}
+    provider = str(extra_config.get("AI_PROVIDER") or "openai_compatible").strip().lower()
+    if provider not in _AI_PROVIDERS:
+        provider = "openai_compatible"
 
     tokens_limit = extra_config.get("AI_MAX_TOKENS_LIMIT")
     if tokens_limit in (None, ""):
@@ -310,6 +314,8 @@ def _build_ai_settings_from_user_api_config(user_api_config: dict) -> dict:
             normalized_tokens_limit = ""
 
     return {
+        "AI_PROVIDER": provider,
+        "CODEX_MODEL_NAME": str(extra_config.get("CODEX_MODEL_NAME") or "").strip(),
         "OPENAI_API_KEY": "",
         "OPENAI_API_KEY_SET": bool(str(config_data.get("api_key") or "").strip()),
         "OPENAI_BASE_URL": str(config_data.get("api_base_url") or "").strip(),
@@ -320,6 +326,16 @@ def _build_ai_settings_from_user_api_config(user_api_config: dict) -> dict:
         "AI_PARAMETER_FALLBACK_ENABLED": extra_config.get("AI_PARAMETER_FALLBACK_ENABLED") is True,
         "AI_REASONING_FALLBACK_ENABLED": extra_config.get("AI_REASONING_FALLBACK_ENABLED") is True,
     }
+
+
+def _ai_settings_ready(settings: dict) -> bool:
+    if str(settings.get("AI_PROVIDER") or "openai_compatible").strip().lower() == "codex":
+        return True
+    return bool(
+        settings.get("OPENAI_API_KEY_SET")
+        and str(settings.get("OPENAI_BASE_URL") or "").strip()
+        and str(settings.get("OPENAI_MODEL_NAME") or "").strip()
+    )
 
 
 def _ai_url_origin(value: str) -> tuple[str, str, Optional[int]]:
@@ -334,11 +350,7 @@ def _ai_url_origin(value: str) -> tuple[str, str, Optional[int]]:
 
 def _portable_ai_config_response(user_api_config: dict) -> dict:
     settings = _build_ai_settings_from_user_api_config(user_api_config)
-    ready = bool(
-        settings.get("OPENAI_API_KEY_SET")
-        and settings.get("OPENAI_BASE_URL")
-        and settings.get("OPENAI_MODEL_NAME")
-    )
+    ready = _ai_settings_ready(settings)
     settings.update({
         "config_revision": int(user_api_config.get("config_revision") or 0),
         "config_id": str(user_api_config.get("id") or ""),
@@ -1224,14 +1236,12 @@ async def get_ai_settings(user: dict = Depends(_require_ai_or_tasks_access)):
         user_api_config = storage.get_default_api_config(user_id) or {}
         settings = _build_ai_settings_from_user_api_config(user_api_config)
         settings["IS_MULTI_USER_MODE"] = True
-        settings["NEEDS_SETUP"] = not bool(
-            settings.get("OPENAI_API_KEY_SET")
-            and str(settings.get("OPENAI_BASE_URL") or "").strip()
-            and str(settings.get("OPENAI_MODEL_NAME") or "").strip()
-        )
+        settings["NEEDS_SETUP"] = not _ai_settings_ready(settings)
         return settings
 
     ai_keys = [
+        "AI_PROVIDER",
+        "CODEX_MODEL_NAME",
         "OPENAI_API_KEY",
         "OPENAI_BASE_URL",
         "OPENAI_MODEL_NAME",
@@ -1248,17 +1258,16 @@ async def get_ai_settings(user: dict = Depends(_require_ai_or_tasks_access)):
             secret_value = get_env_value(key, "")
             settings[key] = ""
             settings[f"{key}_SET"] = bool(secret_value)
+        elif key == "AI_PROVIDER":
+            provider = str(get_env_value(key, "openai_compatible") or "openai_compatible").strip().lower()
+            settings[key] = provider if provider in _AI_PROVIDERS else "openai_compatible"
         elif key in {"AI_PARAMETER_FALLBACK_ENABLED", "AI_REASONING_FALLBACK_ENABLED"}:
             settings[key] = str(get_env_value(key, "false")).strip().lower() == "true"
         else:
             settings[key] = get_env_value(key)
 
     settings["IS_MULTI_USER_MODE"] = STORAGE_BACKEND() == "postgres"
-    settings["NEEDS_SETUP"] = not bool(
-        settings.get("OPENAI_API_KEY_SET")
-        and str(settings.get("OPENAI_BASE_URL") or "").strip()
-        and str(settings.get("OPENAI_MODEL_NAME") or "").strip()
-    )
+    settings["NEEDS_SETUP"] = not _ai_settings_ready(settings)
     return settings
 
 
@@ -1266,6 +1275,20 @@ async def get_ai_settings(user: dict = Depends(_require_ai_or_tasks_access)):
 async def update_ai_settings(settings: dict, user: dict = Depends(_require_ai_access)):
     """更新AI模型设置。"""
     try:
+        if "AI_PROVIDER" in settings:
+            provider = str(settings.get("AI_PROVIDER") or "").strip().lower()
+            if provider not in _AI_PROVIDERS:
+                raise HTTPException(status_code=400, detail="AI_PROVIDER 仅支持 openai_compatible 或 codex。")
+            settings["AI_PROVIDER"] = provider
+        if "CODEX_MODEL_NAME" in settings:
+            model_name = settings.get("CODEX_MODEL_NAME")
+            if (
+                not isinstance(model_name, str)
+                or len(model_name.strip()) > 200
+                or any(ord(character) < 32 for character in model_name)
+            ):
+                raise HTTPException(status_code=400, detail="CODEX_MODEL_NAME 必须是 200 字符以内的文本。")
+            settings["CODEX_MODEL_NAME"] = model_name.strip()
         if "AI_PARAMETER_FALLBACK_ENABLED" in settings and not isinstance(settings["AI_PARAMETER_FALLBACK_ENABLED"], bool):
             raise HTTPException(status_code=400, detail="AI_PARAMETER_FALLBACK_ENABLED 必须是布尔值。")
         if "AI_REASONING_FALLBACK_ENABLED" in settings and not isinstance(settings["AI_REASONING_FALLBACK_ENABLED"], bool):
@@ -1297,7 +1320,7 @@ async def update_ai_settings(settings: dict, user: dict = Depends(_require_ai_ac
                     if model_value != str(existing.get("model") or "").strip():
                         field_updates["model"] = model_value
                 existing_extra = existing.get("extra_config") if isinstance(existing.get("extra_config"), dict) else {}
-                for key in ("PROXY_URL", "AI_MAX_TOKENS_PARAM_NAME", "AI_MAX_TOKENS_LIMIT", "AI_PARAMETER_FALLBACK_ENABLED", "AI_REASONING_FALLBACK_ENABLED"):
+                for key in ("AI_PROVIDER", "CODEX_MODEL_NAME", "PROXY_URL", "AI_MAX_TOKENS_PARAM_NAME", "AI_MAX_TOKENS_LIMIT", "AI_PARAMETER_FALLBACK_ENABLED", "AI_REASONING_FALLBACK_ENABLED"):
                     if key not in settings:
                         continue
                     value = settings.get(key)
@@ -1354,7 +1377,7 @@ async def update_ai_settings(settings: dict, user: dict = Depends(_require_ai_ac
             existing_extra_config = existing.get("extra_config") if isinstance(existing.get("extra_config"), dict) else {}
             merged_extra_config = dict(existing_extra_config)
 
-            for key in ["PROXY_URL", "AI_MAX_TOKENS_PARAM_NAME", "AI_MAX_TOKENS_LIMIT", "AI_PARAMETER_FALLBACK_ENABLED", "AI_REASONING_FALLBACK_ENABLED"]:
+            for key in ["AI_PROVIDER", "CODEX_MODEL_NAME", "PROXY_URL", "AI_MAX_TOKENS_PARAM_NAME", "AI_MAX_TOKENS_LIMIT", "AI_PARAMETER_FALLBACK_ENABLED", "AI_REASONING_FALLBACK_ENABLED"]:
                 if key in settings and settings.get(key) not in (None, ""):
                     if key == "AI_MAX_TOKENS_LIMIT":
                         try:
@@ -1375,7 +1398,10 @@ async def update_ai_settings(settings: dict, user: dict = Depends(_require_ai_ac
                 (settings.get("OPENAI_MODEL_NAME") if "OPENAI_MODEL_NAME" in settings else existing.get("model")) or ""
             ).strip()
 
-            if not final_base_url or not final_model:
+            selected_provider = str(
+                settings.get("AI_PROVIDER") or existing_extra_config.get("AI_PROVIDER") or "openai_compatible"
+            ).strip().lower()
+            if selected_provider == "openai_compatible" and (not final_base_url or not final_model):
                 raise HTTPException(
                     status_code=400,
                     detail="当前用户AI配置不完整，请先配置 Base URL 和模型名称。"
@@ -1408,6 +1434,8 @@ async def update_ai_settings(settings: dict, user: dict = Depends(_require_ai_ac
             return {"message": "AI模型设置已成功更新并保存到当前用户配置。"}
 
         ai_keys = [
+            "AI_PROVIDER",
+            "CODEX_MODEL_NAME",
             "OPENAI_API_KEY",
             "OPENAI_BASE_URL",
             "OPENAI_MODEL_NAME",

@@ -953,7 +953,7 @@ function initAppInteractions(mainContent) {
                 const aiSettingsResponse = await fetch('/api/settings/ai');
                 const aiSettings = await aiSettingsResponse.json();
 
-                if (!aiSettings.OPENAI_BASE_URL || !aiSettings.OPENAI_MODEL_NAME) {
+                if (aiSettings.AI_PROVIDER !== 'codex' && (!aiSettings.OPENAI_BASE_URL || !aiSettings.OPENAI_MODEL_NAME)) {
                     Notification.warning('请先到系统设置-AI模型配置-配置ai模型api接口');
                     return;
                 }
