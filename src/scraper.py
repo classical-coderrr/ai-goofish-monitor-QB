@@ -1301,6 +1301,7 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
 
             log_time("步骤 2 - 应用筛选条件...", task_name=task_name)
             if new_publish_option:
+                new_publish_filter_applied = False
                 try:
                     await page.click('text=新发布')
                     await random_sleep(1, 2)
@@ -1312,10 +1313,35 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                         await page.click(f"text={new_publish_option}")
                         await random_sleep(2, 4)
                     final_response = await response_info.value
+                    new_publish_filter_applied = bool(final_response and final_response.ok)
+                    if new_publish_filter_applied:
+                        log_time(
+                            f"新发布时间筛选已收到搜索响应：{new_publish_option}",
+                            task_name=task_name,
+                        )
+                    else:
+                        log_time(
+                            f"新发布时间筛选响应无效：{new_publish_option}",
+                            task_name=task_name,
+                            level="error",
+                        )
                 except PlaywrightTimeoutError:
-                    log_time(f"新发布筛选 '{new_publish_option}' 请求超时，继续执行。", task_name=task_name)
+                    log_time(
+                        f"新发布筛选 '{new_publish_option}' 请求超时。",
+                        task_name=task_name,
+                        level="error",
+                    )
                 except Exception as e:
-                    print(f"LOG: 应用新发布筛选失败: {e}")
+                    log_time(f"应用新发布筛选失败: {e}", task_name=task_name, level="error")
+                if not new_publish_filter_applied:
+                    end_reason = "操作终止-结束原因：新发布时间筛选未确认"
+                    log_time(
+                        "未能确认新发布时间筛选已生效，为避免使用未筛选结果，本次任务停止。",
+                        task_name=task_name,
+                        level="error",
+                    )
+                    await browser.close()
+                    return processed_item_count, recommended_item_count, end_reason
             else:
                 await page.click('text=新发布')
                 await random_sleep(2, 4) # 原来是 (1.5, 2.5)
