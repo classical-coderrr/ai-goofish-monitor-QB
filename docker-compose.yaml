@@ -11,6 +11,7 @@ services:
      - ./jsonl:/app/jsonl
      - ./criteria:/app/criteria
      - ./requirement:/app/requirement
+     - ./state/prompt_workflows:/app/state/prompt_workflows
    # - ./prompts:/app/prompts 
    # - ./state:/app/state 
    restart: unless-stopped

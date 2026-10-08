@@ -162,8 +162,10 @@ def _response_schema(require_visual_summary: bool) -> dict:
 
 
 class CodexImageProcessor:
-    def __init__(self):
-        self.max_images = _bounded_int_setting("CODEX_MAX_IMAGES", 5, 1, _MAX_CONFIGURED_IMAGES)
+    def __init__(self, *, max_images: Optional[int] = None):
+        if max_images is not None and (type(max_images) is not int or not 1 <= max_images <= _MAX_CONFIGURED_IMAGES):
+            raise ValueError("图片数量必须在1至9之间")
+        self.max_images = max_images if max_images is not None else _bounded_int_setting("CODEX_MAX_IMAGES", 5, 1, _MAX_CONFIGURED_IMAGES)
         self.max_image_bytes = _bounded_int_setting(
             "CODEX_IMAGE_MAX_BYTES",
             10 * 1024 * 1024,
@@ -242,6 +244,15 @@ class CodexProvider:
 
         if resolved_command is None and os.name == "nt" and not command_path.suffix:
             resolved_command = shutil.which(f"{self.command}.ps1")
+
+        # The application may start without the user's npm directory on PATH,
+        # while CODEX_CLI_COMMAND still names the conventional Codex executable.
+        # Recover the standard per-user npm install when that configured path is stale.
+        if resolved_command is None and os.name == "nt" and command_path.stem.lower() == "codex":
+            app_data = os.getenv("APPDATA")
+            npm_command = Path(app_data) / "npm" / "codex.cmd" if app_data else None
+            if npm_command is not None and npm_command.is_file():
+                resolved_command = str(npm_command)
 
         if resolved_command is None:
             raise CodexProviderError(

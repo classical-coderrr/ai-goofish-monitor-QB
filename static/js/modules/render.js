@@ -1126,10 +1126,12 @@ function renderResultsGrid(data) {
         const recommendationLevel = typeof ai.recommendation_level === 'string' ? ai.recommendation_level : '';
         const levelIsRecommended = recommendationLevel ? recommendedLevels.has(recommendationLevel) : null;
         const isRecommended = levelIsRecommended !== null ? levelIsRecommended : ai.is_recommended === true;
-        const recommendationClass = isRecommended ? 'recommended' : 'not-recommended';
+        const recommendationClass = ai.analysis_stage === 'CANDIDATE_ONLY' ? 'candidate'
+            : isRecommended ? 'recommended' : 'not-recommended';
         const confidenceScore = typeof ai.confidence_score === 'number' ? ai.confidence_score : null;
         const confidenceText = confidenceScore !== null ? confidenceScore.toFixed(2) : '';
-        const levelText = recommendationLevel ? (levelTextMap[recommendationLevel] || recommendationLevel) : '';
+        const levelText = ai.analysis_stage === 'CANDIDATE_ONLY' ? '候选（未做AI推荐）'
+            : recommendationLevel ? (levelTextMap[recommendationLevel] || recommendationLevel) : '';
         const recommendationText = levelText
             ? (confidenceText ? `${levelText} (${confidenceText})` : levelText)
             : (ai.is_recommended === true ? '推荐' : (ai.is_recommended === false ? '不推荐' : '待定'));
@@ -1210,6 +1212,17 @@ function renderResultsGrid(data) {
                         </div>`;
         };
 
+        const buildVisualGateHtml = () => {
+            const check = ai.image_prefilter || item.image_prefilter;
+            if (!check) return '';
+            const labels = { PASS: '已通过', FAIL: '未通过，已排除', UNKNOWN: '无法确认，已排除' };
+            const images = Array.isArray(check.image_indices) && check.image_indices.length
+                ? `（本次附件${check.image_indices.join('、')}）` : '';
+            return `<details class="visual-filter-result"><summary>图片预筛：${escapeHtml(labels[check.status] || '无法确认')}</summary>
+                <p>${escapeHtml(String(check.requirement || ''))}</p>
+                <p>${escapeHtml(String(check.evidence || ''))}${escapeHtml(images)}</p></details>`;
+        };
+
         // 只存储必要的信息用于发送通知
         const notificationData = {
             商品信息: {
@@ -1227,7 +1240,8 @@ function renderResultsGrid(data) {
                 is_recommended: ai.is_recommended,
                 reason: ai.reason,
                 risk_tags: ai.risk_tags,
-                action_required: ai.action_required
+                action_required: ai.action_required,
+                program_gate: ai.program_gate
             },
             爬取时间: item.公开信息浏览时间,
             搜索关键字: item.搜索关键字,
@@ -1385,6 +1399,7 @@ function renderResultsGrid(data) {
                 return `<strong>AI建议: ${escapeHtml(recommendationText)}</strong>`;
             })()}
                         <p title="${escapeHtml(ai.reason) || ''}">原因: ${highlightKeyword(escapeHtml(ai.reason), manualKeyword) || '无分析'}</p>
+                        ${buildVisualGateHtml()}
                         ${buildSellerProfileHtml()}
                     </div>
                     <div class="card-footer">
@@ -1488,6 +1503,12 @@ function renderTasksTable(tasks) {
         }
         if (task.brand_new) {
             filterTagsList.push({ text: '全新', active: true });
+        }
+        if (task.image_prefilter_enabled) {
+            filterTagsList.push({ text: 'AI图片预筛', active: true });
+        }
+        if (task.ai_recommendation_enabled === false) {
+            filterTagsList.push({ text: '仅保存候选', active: true });
         }
         if (task.strict_selected) {
             filterTagsList.push({ text: '严选', active: true });

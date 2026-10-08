@@ -88,6 +88,9 @@ def _normalize_task_dict(task: Dict[str, Any], index: int) -> Dict[str, Any]:
     normalized.setdefault("brand_new", False)
     normalized.setdefault("strict_selected", False)
     normalized.setdefault("resale", False)
+    normalized.setdefault("image_prefilter_enabled", False)
+    normalized.setdefault("image_prefilter_requirement", "图片中清楚展示红色吊牌")
+    normalized.setdefault("ai_recommendation_enabled", True)
     normalized.setdefault("bound_account", None)
     normalized.setdefault("auto_switch_on_risk", False)
     normalized["bayes_profile"] = _normalize_bayes_profile_value(normalized.get("bayes_profile"))
@@ -812,6 +815,9 @@ async def generate_task(req: TaskGenerateRequestWithReference, request: Request)
         "account_assurance": bool(req.account_assurance),
         "super_shop": bool(req.super_shop),
         "brand_new": bool(req.brand_new),
+        "image_prefilter_enabled": req.image_prefilter_enabled,
+        "image_prefilter_requirement": req.image_prefilter_requirement,
+        "ai_recommendation_enabled": req.ai_recommendation_enabled,
         "strict_selected": bool(req.strict_selected),
         "resale": bool(req.resale),
     }

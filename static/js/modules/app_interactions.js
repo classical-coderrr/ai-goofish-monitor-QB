@@ -1,6 +1,14 @@
 // 全局交互事件委托
 var appInteractionsInitialized = false;
 
+function validateVisualFilterFields(prefix = '') {
+    const enabled = document.getElementById(prefix + 'image-prefilter-enabled');
+    const field = document.getElementById(prefix + 'image-prefilter-requirement');
+    if (!field) return true;
+    field.setCustomValidity(enabled?.checked && !field.value.trim() ? '请填写图片预筛条件' : '');
+    return field.reportValidity();
+}
+
 function initAppInteractions(mainContent) {
     if (appInteractionsInitialized) return;
     appInteractionsInitialized = true;
@@ -599,6 +607,7 @@ function initAppInteractions(mainContent) {
         }
 
         saveBtn.addEventListener('click', async () => {
+            if (!validateVisualFilterFields()) return;
             if (form.checkValidity() === false) {
                 form.reportValidity();
                 return;
@@ -631,6 +640,9 @@ function initAppInteractions(mainContent) {
                 account_assurance: formData.get('account_assurance') === 'on',
                 super_shop: formData.get('super_shop') === 'on',
                 brand_new: formData.get('brand_new') === 'on',
+                image_prefilter_enabled: formData.get('image_prefilter_enabled') === 'on',
+                image_prefilter_requirement: String(formData.get('image_prefilter_requirement') || '').trim() || '图片中清楚展示红色吊牌',
+                ai_recommendation_enabled: formData.get('ai_recommendation_enabled') === 'on',
                 strict_selected: formData.get('strict_selected') === 'on',
                 resale: formData.get('resale') === 'on',
                 new_publish_option: formData.get('new_publish_option') || null,
@@ -1340,6 +1352,7 @@ function initAppInteractions(mainContent) {
             const btnText = saveBtn.querySelector('.btn-text');
             const spinner = saveBtn.querySelector('.spinner');
 
+            if (!validateVisualFilterFields('edit-')) return;
             if (!validateTaskFiltersForm('edit-region-province', 'edit-region-city', 'edit-region-district', 'edit-new-publish-option')) {
                 return;
             }
@@ -1367,6 +1380,9 @@ function initAppInteractions(mainContent) {
                 account_assurance: document.getElementById('edit-account-assurance').checked,
                 super_shop: document.getElementById('edit-super-shop').checked,
                 brand_new: document.getElementById('edit-brand-new').checked,
+                image_prefilter_enabled: document.getElementById('edit-image-prefilter-enabled').checked,
+                image_prefilter_requirement: document.getElementById('edit-image-prefilter-requirement').value.trim() || '图片中清楚展示红色吊牌',
+                ai_recommendation_enabled: document.getElementById('edit-ai-recommendation-enabled').checked,
                 strict_selected: document.getElementById('edit-strict-selected').checked,
                 resale: document.getElementById('edit-resale').checked,
                 new_publish_option: document.getElementById('edit-new-publish-option').value || null,
@@ -1426,6 +1442,9 @@ function initAppInteractions(mainContent) {
             document.getElementById('edit-account-assurance').checked = taskData.account_assurance || false;
             document.getElementById('edit-super-shop').checked = taskData.super_shop || false;
             document.getElementById('edit-brand-new').checked = taskData.brand_new || false;
+            document.getElementById('edit-image-prefilter-enabled').checked = taskData.image_prefilter_enabled === true;
+            document.getElementById('edit-image-prefilter-requirement').value = taskData.image_prefilter_requirement || '图片中清楚展示红色吊牌';
+            document.getElementById('edit-ai-recommendation-enabled').checked = taskData.ai_recommendation_enabled !== false;
             document.getElementById('edit-strict-selected').checked = taskData.strict_selected || false;
             document.getElementById('edit-resale').checked = taskData.resale || false;
             document.getElementById('edit-new-publish-option').value = taskData.new_publish_option || '';

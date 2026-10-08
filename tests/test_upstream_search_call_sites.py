@@ -95,8 +95,9 @@ class ScraperSearchActionTests(unittest.IsolatedAsyncioTestCase):
         tree = ast.parse((ROOT / "src/scraper.py").read_text(encoding="utf-8"))
         response_waits = [node for node in ast.walk(tree) if isinstance(node, ast.Call)
                           and isinstance(node.func, ast.Attribute) and node.func.attr == "expect_response"]
-        self.assertEqual(len(response_waits), 1)  # 详情请求保持原实现，非本批范围。
-        self.assertIn("DETAIL_API_URL_PATTERN", ast.unparse(response_waits[0]))
+        self.assertEqual(len(response_waits), 2)  # 图片预筛采集与未启用预筛的原详情路径。
+        for response_wait in response_waits:
+            self.assertIn("DETAIL_API_URL_PATTERN", ast.unparse(response_wait))
         self.assertNotIn("is_search_response", ast.unparse(tree))
 
 

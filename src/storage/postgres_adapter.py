@@ -1017,7 +1017,10 @@ class PostgresAdapter(StorageInterface):
 
         recommended_levels = {"STRONG_BUY", "CAUTIOUS_BUY", "CONDITIONAL_BUY"}
         recommendation_level = str(ai_analysis.get("recommendation_level") or "").strip()
-        if isinstance(result_data.get("is_recommended"), bool):
+        if ai_analysis:
+            from src.visual_filters import is_analysis_recommended
+            is_recommended = is_analysis_recommended(ai_analysis)
+        elif isinstance(result_data.get("is_recommended"), bool):
             is_recommended = bool(result_data.get("is_recommended"))
         elif recommendation_level:
             is_recommended = recommendation_level in recommended_levels

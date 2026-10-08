@@ -71,6 +71,7 @@ class AnalysisCallSiteTests(unittest.IsolatedAsyncioTestCase):
             "AI_PARAMETER_FALLBACK_ENABLED": lambda: False,
             "AI_REASONING_FALLBACK_ENABLED": lambda: False,
             "AI_MAX_TOKENS_PARAM_NAME": lambda: "max_tokens",
+            "get_env_value": lambda _key, default=None: default,
             "unsupported_optional_parameter": unsupported_optional_parameter,
             "client": SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=self.create))),
             "extract_analysis_candidate": extract_analysis_candidate,
@@ -170,7 +171,7 @@ class CriteriaCallSiteTests(unittest.IsolatedAsyncioTestCase):
         self.transport = SimpleNamespace(aclose=mock.AsyncMock())
         self.namespace = load_functions("src/prompt_utils.py", {"generate_criteria"}, {
             "Optional": Optional, "logger": logging.getLogger("upstream-test"),
-            "_resolve_criteria_ai_runtime": lambda _owner: (self.client, "fixture", self.transport),
+            "_resolve_criteria_ai_runtime": lambda _owner: (self.client, "fixture", self.transport, None),
             "STORAGE_BACKEND": lambda: "local", "open": mock.mock_open(read_data="合成模板"),
             "get_weight_framework_guide": lambda: "合成指南",
             "META_PROMPT_TEMPLATE": "{reference_text}\n{user_description}\n{weight_instruction}",
