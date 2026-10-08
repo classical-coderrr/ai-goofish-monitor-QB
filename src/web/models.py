@@ -1,5 +1,6 @@
 from pydantic import BaseModel, Field, field_validator
 from typing import List, Optional, Union
+from src.visual_filters import VisualFilterSettings
 
 
 def _normalize_filter_value(value: Optional[str]) -> Optional[str]:
@@ -38,7 +39,7 @@ def _normalize_price_sort_order(
     return default
 
 
-class Task(BaseModel):
+class Task(VisualFilterSettings):
     task_name: str
     stable_task_id: Optional[str] = None
     order: Optional[int] = None
@@ -77,7 +78,7 @@ class Task(BaseModel):
         return _normalize_filter_value(value)
 
 
-class TaskUpdate(BaseModel):
+class TaskUpdate(VisualFilterSettings):
     task_name: Optional[str] = None
     order: Optional[int] = None
     enabled: Optional[bool] = None
@@ -116,7 +117,7 @@ class TaskUpdate(BaseModel):
         return _normalize_filter_value(value)
 
 
-class TaskGenerateRequest(BaseModel):
+class TaskGenerateRequest(VisualFilterSettings):
     task_name: str
     keyword: str
     description: str
@@ -146,7 +147,7 @@ class TaskGenerateRequest(BaseModel):
         return _normalize_filter_value(value)
 
 
-class TaskGenerateRequestWithReference(BaseModel):
+class TaskGenerateRequestWithReference(VisualFilterSettings):
     task_name: str
     keyword: str
     description: str

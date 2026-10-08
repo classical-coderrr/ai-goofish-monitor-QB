@@ -48,12 +48,8 @@ def _safe_task_filename(task_name: str) -> str:
 
 
 def _is_ai_recommended(ai_analysis: dict) -> bool:
-    if not isinstance(ai_analysis, dict):
-        return False
-    level = ai_analysis.get("recommendation_level")
-    if isinstance(level, str):
-        return level in RECOMMENDED_LEVELS
-    return ai_analysis.get("is_recommended") is True
+    from src.visual_filters import is_analysis_recommended
+    return is_analysis_recommended(ai_analysis)
 
 
 def _extract_item_id(item: Dict[str, Any]) -> str:
@@ -72,10 +68,19 @@ def _decorate_record(record: Dict[str, Any], task: Dict[str, Any]) -> Dict[str, 
         normalized["ai_analysis"] = normalized.get("AI分析")
     if "AI分析" not in normalized and "ai_analysis" in normalized:
         normalized["AI分析"] = normalized.get("ai_analysis")
+    normalized["_image_prefilter_required"] = task.get("image_prefilter_enabled") is True
     return normalized
 
 
 def _matches_filters(record: Dict[str, Any], filters) -> bool:
+    if isinstance(record, dict) and record.get("_image_prefilter_required") is True:
+        analysis = record.get("ai_analysis") or record.get("AI分析") or {}
+        prefilter = analysis.get("image_prefilter") if isinstance(analysis, dict) else None
+        if prefilter is None:
+            prefilter = record.get("image_prefilter")
+        if not isinstance(prefilter, dict) or prefilter.get("status") != "PASS":
+            return False
+
     if not filters:
         return True
 
@@ -527,6 +532,16 @@ async def get_result_file_content(
                 tasks = json.loads(await f.read())
         except Exception:
             tasks = []
+
+        task_by_name = {
+            str(task.get("task_name")): task
+            for task in tasks
+            if isinstance(task, dict) and task.get("task_name")
+        }
+        results = [
+            _decorate_record(record, task_by_name.get(str(record.get(TASK_NAME_KEY) or ""), {}))
+            for record in results
+        ]
 
     class _Filters:
         def __init__(self):

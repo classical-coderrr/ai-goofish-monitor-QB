@@ -8,6 +8,7 @@
     <link rel="icon" type="image/png" href="/images/logo/favicon 32x32.png" sizes="32x32">
     <link rel="stylesheet" href="/static/css/style.css">
     <link rel="stylesheet" href="/static/css/bayes_visual.css">
+    <link rel="stylesheet" href="/static/css/prompt_workflow.css">
     <!-- SweetAlert2 -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css">
     <style>
@@ -483,6 +484,7 @@
                             <span id="nav-count-tasks" class="nav-count-badge nav-count-muted" aria-label="运行中任务数">0</span>
                         </a>
                     </li>
+                    <li><a href="#prompt-workflow" class="nav-link"><span class="nav-link-label">提示词生成工作流</span><span id="nav-count-prompt-workflow" class="nav-count-badge nav-count-muted" aria-label="当前没有运行中的提示词工作流">0</span></a></li>
                     <li>
                         <a href="#accounts" class="nav-link">
                             <span class="nav-link-label">账号管理</span>
@@ -604,6 +606,23 @@
                                 <span>转卖</span>
                             </label>
                         </div>
+                    </div>
+                    <div class="form-group">
+                        <label class="tag-toggle">
+                            <input type="checkbox" id="image-prefilter-enabled" name="image_prefilter_enabled">
+                            <span>先做AI图片预筛</span>
+                        </label>
+                        <label for="image-prefilter-requirement">图片预筛条件</label>
+                        <input type="text" id="image-prefilter-requirement" name="image_prefilter_requirement"
+                            maxlength="300" value="图片中清楚展示红色吊牌">
+                        <p class="form-hint">开启后先识别本页商品图片，不满足或看不清的直接排除，通过的才进入后续处理。</p>
+                    </div>
+                    <div class="form-group">
+                        <label class="tag-toggle">
+                            <input type="checkbox" id="ai-recommendation-enabled" name="ai_recommendation_enabled" checked>
+                            <span>继续做AI推荐分析</span>
+                        </label>
+                        <p class="form-hint">开启后分析筛选剩余商品；关闭后只保存候选，不进行推荐分析或自动推荐通知。</p>
                     </div>
                     <div class="form-group">
                         <label for="new-publish-option">新发布时间</label>
@@ -787,6 +806,23 @@
                                 <span>转卖</span>
                             </label>
                         </div>
+                    </div>
+                    <div class="form-group">
+                        <label class="tag-toggle">
+                            <input type="checkbox" id="edit-image-prefilter-enabled" name="image_prefilter_enabled">
+                            <span>先做AI图片预筛</span>
+                        </label>
+                        <label for="edit-image-prefilter-requirement">图片预筛条件</label>
+                        <input type="text" id="edit-image-prefilter-requirement" name="image_prefilter_requirement"
+                            maxlength="300" value="图片中清楚展示红色吊牌">
+                        <p class="form-hint">开启后先识别本页商品图片，不满足或看不清的直接排除，通过的才进入后续处理。</p>
+                    </div>
+                    <div class="form-group">
+                        <label class="tag-toggle">
+                            <input type="checkbox" id="edit-ai-recommendation-enabled" name="ai_recommendation_enabled" checked>
+                            <span>继续做AI推荐分析</span>
+                        </label>
+                        <p class="form-hint">开启后分析筛选剩余商品；关闭后只保存候选，不进行推荐分析或自动推荐通知。</p>
                     </div>
                     <div class="form-group">
                         <label for="edit-new-publish-option">新发布时间</label>
@@ -1239,7 +1275,8 @@
     <script src="/static/js/modules/settings_view.js"></script>
     <script src="/static/js/modules/bayes_visual_manager.js"></script>
     <script src="/static/js/modules/app_interactions.js"></script>
-    <script src="/static/js/modules/navigation.js"></script>
+    <script src="/static/js/modules/navigation.js?v=20261008-background-poll-1"></script>
+    <script src="/static/js/modules/prompt_workflow.js?v=20261008-background-poll-1"></script>
     <script src="/static/js/score_modal.js"></script>
     <script src="/static/js/bayes_init.js"></script>
     <script src="/static/js/main.js"></script>

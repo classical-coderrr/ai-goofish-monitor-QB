@@ -783,6 +783,8 @@ async def get_ai_analysis(
                 # 验证响应格式
                 if validate_ai_response_format(parsed_response):
                     safe_print(f"   [AI分析] 第{attempt + 1}次尝试成功，响应格式验证通过")
+                    from src.visual_filters import enforce_reported_vetoes
+                    parsed_response = enforce_reported_vetoes(parsed_response)
                     
                     # 新增: 计算多维度推荐度
                     try:
@@ -843,6 +845,8 @@ async def get_ai_analysis(
                         parsed_response = json.loads(json_str)
                         if validate_ai_response_format(parsed_response):
                             safe_print(f"   [AI分析] 第{attempt + 1}次尝试清理后成功")
+                            from src.visual_filters import enforce_reported_vetoes
+                            parsed_response = enforce_reported_vetoes(parsed_response)
                             
                             # 新增: 计算多维度推荐度
                             try:

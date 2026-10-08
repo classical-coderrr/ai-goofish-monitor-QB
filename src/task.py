@@ -3,15 +3,15 @@ import json
 import uuid
 from pathlib import Path
 
-from pydantic import BaseModel
 from typing import Optional
 
 from src.config import CONFIG_FILE
 from src.file_operator import FileOperator
 from src.storage.upstream_local import mutate_local_task_config
+from src.visual_filters import VisualFilterSettings
 
 
-class Task(BaseModel):
+class Task(VisualFilterSettings):
     task_name: str
     stable_task_id: Optional[str] = None
     order: Optional[int] = None
@@ -42,7 +42,7 @@ class Task(BaseModel):
     resale: Optional[bool] = False
 
 
-class TaskUpdate(BaseModel):
+class TaskUpdate(VisualFilterSettings):
     task_name: Optional[str] = None
     order: Optional[int] = None
     enabled: Optional[bool] = None

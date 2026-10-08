@@ -342,8 +342,12 @@ class LocalStorageAdapter(StorageInterface):
                         result = json.loads(line)
                         
                         # 筛选推荐
-                        if recommended_only and not result.get("is_recommended", False):
-                            continue
+                        if recommended_only:
+                            from src.visual_filters import is_analysis_recommended
+                            analysis = result.get("ai_analysis") or result.get("AI分析")
+                            recommended = is_analysis_recommended(analysis) if analysis else result.get("is_recommended", False)
+                            if not recommended:
+                                continue
                         
                         # 关键词筛选
                         if keyword:

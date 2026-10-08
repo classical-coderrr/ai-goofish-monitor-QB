@@ -121,6 +121,7 @@ async function ensureNavPagePermissionsLoaded() {
 }
 
 async function navigateTo(hash) {
+    if (typeof deactivatePromptWorkflowView === 'function') deactivatePromptWorkflowView();
     if (logRefreshInterval) {
         clearInterval(logRefreshInterval);
         logRefreshInterval = null;
@@ -181,6 +182,8 @@ async function navigateTo(hash) {
             };
             await refreshTasks();
             taskRefreshInterval = setInterval(refreshTasks, 5000);
+        } else if (sectionId === 'prompt-workflow') {
+            await initializePromptWorkflowView();
         } else if (sectionId === 'results') {
             await initializeResultsView();
         } else if (sectionId === 'logs') {
