@@ -39,6 +39,7 @@ from src.parsers import (
     parse_ratings_data,
     parse_user_head_data,
 )
+from src.publish_time_filter import filter_items_by_publish_age
 from src.utils import (
     build_result_dedup_item_id,
     extract_result_product_item_id,
@@ -2312,6 +2313,17 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                     continue
 
                 basic_items = await _parse_search_results_json(await current_response.json(), f"第 {page_num} 页")
+                if new_publish_option:
+                    basic_items, excluded_by_publish_time = filter_items_by_publish_age(
+                        basic_items,
+                        new_publish_option,
+                    )
+                    if excluded_by_publish_time:
+                        log_time(
+                            f"发布时间本地复核：{new_publish_option}，排除 {excluded_by_publish_time} 件超期、未知或无效时间的商品。",
+                            task_name=task_name,
+                            level="warning",
+                        )
                 if not basic_items: break
 
                 if visual_settings["image_prefilter_enabled"]:
