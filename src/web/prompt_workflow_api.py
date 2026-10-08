@@ -10,7 +10,8 @@ from fastapi.routing import APIRoute
 
 from src.file_safety import UnsafeFilePathError, validate_filename
 from src.prompt_workflow import (
-    PRESETS, WorkflowError, WorkflowManager, WorkflowStore, WorkflowStoreError,
+    AGENT_PROMPT_STAGES, DEFAULT_AGENT_PROMPT_TEMPLATE, PRESETS,
+    WorkflowError, WorkflowManager, WorkflowStore, WorkflowStoreError,
     default_definition, graph_problems, normalize_definition, now,
 )
 from src.web.auth import require_auth, has_category, is_multi_user_mode
@@ -105,7 +106,34 @@ def storage():
 @router.get("/presets")
 async def presets(context=Depends(access)):
     templates = await asyncio.to_thread(storage().list_prompt_templates, owner_id=context["owner_id"], include_system=True)
-    return {"presets": PRESETS, "default_definition": default_definition(), "templates": [{"name": item["name"], "is_default": item.get("is_default", False)} for item in templates]}
+    agent_templates = await asyncio.to_thread(get_manager().store.list, context["scope"], "agent_templates")
+    presets_with_prompt_templates = [{**preset, "prompt_template": DEFAULT_AGENT_PROMPT_TEMPLATE} for preset in PRESETS]
+    return {
+        "presets": presets_with_prompt_templates,
+        "default_definition": default_definition(),
+        "templates": [{"name": item["name"], "is_default": item.get("is_default", False)} for item in templates],
+        "agent_prompt_templates": agent_templates,
+    }
+
+
+@router.post("/agent-prompt-templates")
+async def save_agent_prompt_template(payload: dict, context=Depends(access)):
+    stage = payload.get("stage")
+    name = payload.get("name")
+    content = payload.get("content")
+    if stage not in AGENT_PROMPT_STAGES:
+        raise WorkflowError("请选择有效的 Agent 阶段。")
+    if not isinstance(name, str) or not name.strip() or len(name.strip()) > 120:
+        raise WorkflowError("模板名称不能为空且不能超过120字符。")
+    if not isinstance(content, str) or not content.strip() or len(content) > 30000:
+        raise WorkflowError("实际提示词模板不能为空且不能超过30000字符。")
+    created = now()
+    record = {
+        "id": str(uuid.uuid4()), "stage": stage, "name": name.strip(),
+        "content": content, "created_at": created, "updated_at": created,
+    }
+    await asyncio.to_thread(get_manager().store.write, context["scope"], "agent_templates", record)
+    return record
 
 
 @router.post("/validate")
