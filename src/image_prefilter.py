@@ -134,30 +134,33 @@ async def recognize_product_images(item, config, *, owner_id=None):
 
 
 async def prefilter_page(items, *, collect, recognize, is_duplicate, reject, progress, limit=0):
-    """Collect this page, finish all image checks, then return only verified candidates."""
-    collected = []
+    """Collect and check each product in turn, returning only verified candidates."""
+    pending = []
     seen = set()
     for item in items:
         key = item.get("商品链接") or item.get("商品ID")
         if not key or key in seen or await is_duplicate(item):
             continue
         seen.add(key)
-        if limit > 0 and len(collected) >= limit:
+        if limit > 0 and len(pending) >= limit:
             break
+
+        # Keep only the page's basic listing data until this item reaches its turn.
+        pending.append(item)
+
+    accepted = []
+    total = len(pending)
+    for index, item in enumerate(pending, 1):
+        entry = {"item": item, "detail_json": None}
         try:
-            detail = await collect(item)
-            collected.append({"item": item, "detail_json": detail})
+            entry["detail_json"] = await collect(item)
         except PrefilterRiskControl:
             raise
         except asyncio.CancelledError:
             raise
         except Exception as error:
             logger.warning("图片预筛采集详情失败", extra={"event": "image_prefilter_collect_failed", "error_type": type(error).__name__})
-            collected.append({"item": item, "detail_json": None})
-
-    accepted = []
-    for index, entry in enumerate(collected, 1):
-        result = await recognize(entry["item"]) if entry["detail_json"] is not None else prefilter_result(
+        result = await recognize(item) if entry["detail_json"] is not None else prefilter_result(
             "图片预筛", evidence="无法采集商品详情及完整图片，本次不进入推荐",
         )
         entry["image_prefilter"] = result
@@ -165,7 +168,7 @@ async def prefilter_page(items, *, collect, recognize, is_duplicate, reject, pro
             accepted.append(entry)
         else:
             await reject(entry)
-        progress(index, len(collected), result)
+        progress(index, total, result)
     return accepted
 
 

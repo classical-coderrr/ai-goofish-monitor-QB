@@ -3,7 +3,7 @@ function validateTaskFiltersForm(provinceId, cityId, districtId, publishSelectId
     const publishValue = publishSelect ? publishSelect.value.trim() : '';
 
     if (publishValue) {
-        const allowedValues = new Set(['1天内', '3天内', '7天内', '14天内']);
+        const allowedValues = new Set(['不限', '1天内', '3天内', '7天内', '14天内']);
         if (!allowedValues.has(publishValue)) {
             Notification.warning('新发布时间选项无效，请重新选择');
             return false;

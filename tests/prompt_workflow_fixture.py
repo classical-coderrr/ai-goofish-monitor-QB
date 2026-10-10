@@ -61,11 +61,29 @@ class FixtureStorage:
 
 class FixtureRuntime(FakeRuntime):
     def __init__(self, owner):
-        super().__init__(delay=0.15)
+        super().__init__(delay=0.7)
 
-    async def generate(self, prompt):
+    async def generate(self, prompt, image_paths=None):
         # 让中文、HTML转义及可折叠详情一起参与真实浏览器验收。
         output = json.loads(await super().generate(prompt))
+        # 模拟按本次需求生成产物，便于核对条件流转；不模拟品牌真伪判断。
+        marker = prompt.find('{\n  "购买需求"')
+        if marker >= 0:
+            context, _ = json.JSONDecoder().raw_decode(prompt[marker:])
+            answers = '；'.join(item.get('answer', '') for item in context.get('用户已确认答复', []))
+            output['artifact'] += '\n【本次用户需求】' + context['购买需求'] + '\n【已确认回答】' + answers
+            if '参考图解析' in prompt and image_paths:
+                output['stage_data'] = {"observations": [
+                    {"image_id": item["id"], "kind": "可见外观", "observation": "模拟识别到图片中的商品轮廓。", "evidence": "参考图像素内容由模拟模型接收。", "certainty": "observed"}
+                    for item in context.get("用户参考图片", [])
+                ]}
+            if '需求解析' in prompt:
+                requirements = []
+                if context.get('购买需求'):
+                    requirements.append({"id": "user-original", "name": "用户原话", "value": context["购买需求"], "importance": "required", "source": "user_text", "source_refs": [], "confirmation": "confirmed"})
+                for observation in (context.get('直接上游产物') or [{}])[0].get('结构化阶段数据', {}).get('observations', []):
+                    requirements.append({"id": "image-observation-" + observation["image_id"][:8], "name": observation["kind"], "value": observation["observation"], "importance": "required", "source": "image_observation", "source_refs": [observation["image_id"]], "confirmation": "confirmed"})
+                output['stage_data'] = {**output.get('stage_data', {}), "requirements": requirements}
         output["summary"] += " <script>fixture</script>"
         return json.dumps(output, ensure_ascii=False)
 

@@ -39,7 +39,7 @@ from src.parsers import (
     parse_ratings_data,
     parse_user_head_data,
 )
-from src.publish_time_filter import filter_items_by_publish_age
+from src.publish_time_filter import PUBLISH_AGE_LIMITS_DAYS, filter_items_by_publish_age
 from src.utils import (
     build_result_dedup_item_id,
     extract_result_product_item_id,
@@ -56,6 +56,9 @@ from src.search_requests import (
     build_extra_headers as _build_extra_headers,
     capture_new_request_response as _capture_new_request_response,
     expect_new_search_response as _expect_new_search_response,
+    is_search_request as _is_search_request,
+    mtop_response_succeeded as _mtop_response_succeeded,
+    search_request_publish_days as _search_request_publish_days,
 )
 
 # 新结构下推荐等级的推荐集合（与运行期口径一致）
@@ -68,6 +71,29 @@ class PriceSortApplyError(Exception):
     def __init__(self, code: str, message: str):
         super().__init__(message)
         self.code = code
+
+
+async def _click_unique_visible_text(page, label: str, timeout_ms: int = 8000) -> None:
+    """Click one visible, exact text match; reject ambiguous or hidden matches."""
+    deadline = asyncio.get_running_loop().time() + timeout_ms / 1000
+    while True:
+        matches = page.get_by_text(label, exact=True)
+        visible_matches = []
+        for index in range(await matches.count()):
+            candidate = matches.nth(index)
+            if await candidate.is_visible():
+                visible_matches.append(candidate)
+        if len(visible_matches) > 1:
+            raise RuntimeError(
+                f"筛选项“{label}”需要唯一可见匹配，实际为 {len(visible_matches)} 个。"
+            )
+        if visible_matches:
+            await visible_matches[0].click(timeout=timeout_ms)
+            return
+        remaining = deadline - asyncio.get_running_loop().time()
+        if remaining <= 0:
+            raise RuntimeError(f"筛选项“{label}”在 {timeout_ms} ms 内没有变为可见。")
+        await asyncio.sleep(min(0.1, remaining))
 
 
 def _parse_price_to_number(price_text: Any) -> Optional[float]:
@@ -901,8 +927,12 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
     resale = bool(task_config.get('resale', False))
     raw_new_publish = task_config.get('new_publish_option') or ''
     new_publish_option = raw_new_publish.strip()
+    no_publish_filter_selected = new_publish_option == '不限'
     if new_publish_option == '__none__':
         new_publish_option = ''
+    elif no_publish_filter_selected:
+        new_publish_option = ''
+    expected_publish_days = PUBLISH_AGE_LIMITS_DAYS.get(new_publish_option) if new_publish_option else None
     raw_price_sort_order = str(task_config.get("price_sort_order") or "").strip().lower()
     price_sort_order = "asc" if raw_price_sort_order == "asc" else "desc"
     region_filter = (task_config.get('region') or '').strip()
@@ -1302,32 +1332,54 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
             log_time("步骤 2 - 应用筛选条件...", task_name=task_name)
             if new_publish_option:
                 new_publish_filter_applied = False
+                observed_publish_days = []
                 try:
-                    await page.click('text=新发布')
+                    if expected_publish_days is None:
+                        raise ValueError(f"不支持的新发布时间筛选条件: {new_publish_option}")
+                    await _click_unique_visible_text(page, "新发布")
                     await random_sleep(1, 2)
-                    async with _expect_new_search_response(
-                        page, API_URL_PATTERN, timeout_ms=20000,
-                        expected_keyword=keyword, expected_page_number=1,
-                        filters_changed_from=_last_search_request(),
-                    ) as response_info:
-                        await page.click(f"text={new_publish_option}")
-                        await random_sleep(2, 4)
+
+                    def _observe_publish_filter_request(request):
+                        if not _is_search_request(request, API_URL_PATTERN):
+                            return
+                        days = _search_request_publish_days(request)
+                        if len(observed_publish_days) < 5:
+                            observed_publish_days.append(str(days) if days is not None else "未识别")
+
+                    page.on("request", _observe_publish_filter_request)
+                    try:
+                        async with _expect_new_search_response(
+                            page, API_URL_PATTERN, timeout_ms=20000,
+                            expected_keyword=keyword, expected_page_number=1,
+                            filters_changed_from=_last_search_request(),
+                            expected_publish_days=expected_publish_days,
+                        ) as response_info:
+                            await _click_unique_visible_text(page, new_publish_option)
+                            await random_sleep(2, 4)
+                    finally:
+                        page.remove_listener("request", _observe_publish_filter_request)
                     final_response = await response_info.value
-                    new_publish_filter_applied = bool(final_response and final_response.ok)
+                    response_payload = await final_response.json() if final_response else None
+                    new_publish_filter_applied = bool(
+                        final_response
+                        and final_response.ok
+                        and _mtop_response_succeeded(response_payload)
+                    )
                     if new_publish_filter_applied:
                         log_time(
-                            f"新发布时间筛选已收到搜索响应：{new_publish_option}",
+                            f"新发布时间筛选已确认：请求载荷包含 publishDays={expected_publish_days}，闲鱼业务响应成功。",
                             task_name=task_name,
                         )
                     else:
                         log_time(
-                            f"新发布时间筛选响应无效：{new_publish_option}",
+                            f"新发布时间筛选未确认：{new_publish_option} 请求的 HTTP 或闲鱼业务响应失败。",
                             task_name=task_name,
                             level="error",
                         )
                 except PlaywrightTimeoutError:
+                    observed = ", ".join(observed_publish_days) or "未观察到搜索请求"
                     log_time(
-                        f"新发布筛选 '{new_publish_option}' 请求超时。",
+                        f"新发布筛选 '{new_publish_option}' 请求超时；监听到的 publishDays={observed}。",
                         task_name=task_name,
                         level="error",
                     )
@@ -1342,7 +1394,7 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                     )
                     await browser.close()
                     return processed_item_count, recommended_item_count, end_reason
-            else:
+            elif not no_publish_filter_selected:
                 await page.click('text=新发布')
                 await random_sleep(2, 4) # 原来是 (1.5, 2.5)
                 async with _expect_new_search_response(
@@ -2296,6 +2348,69 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
 
                 if not price_filter_applied:
                     log_time("价格筛选已达到最大重试次数，降级继续执行后续流程。", task_name=task_name)
+
+            if expected_publish_days is not None:
+                async def _publish_age_response_is_valid(response):
+                    if not response or not response.ok:
+                        return False
+                    if _search_request_publish_days(getattr(response, "request", None)) != str(expected_publish_days):
+                        return False
+                    try:
+                        payload = await response.json()
+                    except Exception:
+                        return False
+                    return _mtop_response_succeeded(payload)
+
+                if not await _publish_age_response_is_valid(final_response):
+                    log_time(
+                        f"后续排序或筛选请求未保留 publishDays={expected_publish_days}，最后重新应用发布时间条件。",
+                        task_name=task_name,
+                        level="warning",
+                    )
+
+                    async def _reapply_publish_age_filter():
+                        await _click_unique_visible_text(page, "新发布")
+                        await random_sleep(1, 2)
+                        await _click_unique_visible_text(page, new_publish_option)
+                        await random_sleep(2, 4)
+
+                    try:
+                        final_response = await _capture_new_request_response(
+                            page,
+                            API_URL_PATTERN,
+                            _reapply_publish_age_filter,
+                            timeout_ms=20000,
+                            expected_keyword=keyword,
+                            expected_page_number=1,
+                            filters_changed_from=_last_search_request(),
+                            expected_publish_days=expected_publish_days,
+                        )
+                    except Exception as e:
+                        log_time(
+                            f"最终发布时间筛选请求未确认：{type(e).__name__}。为避免处理未筛选结果，任务停止。",
+                            task_name=task_name,
+                            level="error",
+                        )
+                        raise RuntimeError("PUBLISH_AGE_FILTER_NOT_APPLIED") from e
+
+                    if not await _publish_age_response_is_valid(final_response):
+                        log_time(
+                            f"最终响应未通过 publishDays={expected_publish_days} 与闲鱼业务状态校验，任务停止。",
+                            task_name=task_name,
+                            level="error",
+                        )
+                        raise RuntimeError("PUBLISH_AGE_FILTER_NOT_APPLIED")
+
+                    log_time(
+                        f"最终第一页请求已确认 publishDays={expected_publish_days} 且闲鱼业务响应成功。",
+                        task_name=task_name,
+                    )
+                    if price_sort_applied:
+                        log_time(
+                            "闲鱼最终发布时间筛选重置了价格排序；结果按闲鱼默认最新顺序返回，价格筛选条件保留。",
+                            task_name=task_name,
+                            level="warning",
+                        )
 
             log_time(
                 "Applying filters | "

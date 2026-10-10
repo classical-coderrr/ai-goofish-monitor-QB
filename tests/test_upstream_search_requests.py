@@ -10,7 +10,8 @@ from urllib.parse import urlencode
 from src.search_requests import (
     NEXT_PAGE_SELECTOR, advance_search_page, capture_new_request_response,
     is_search_request, is_search_response,
-    expect_new_search_response, search_request_data,
+    expect_new_search_response, mtop_response_succeeded, search_request_data,
+    search_request_publish_days,
 )
 
 
@@ -273,6 +274,24 @@ class SearchMatchingTests(unittest.TestCase):
         self.assertIsNone(search_request_data(SimpleNamespace(post_data="data=not-json")))
         self.assertIsNone(search_request_data(SimpleNamespace(post_data="x=y")))
 
+    def test_extracts_publish_days_from_supported_filter_encodings(self):
+        cases = (
+            {"propValueStr": {"searchFilter": "publishDays:7;"}},
+            {"propValueStr": '{"searchFilter":"publishDays:14;"}'},
+            {"extraFilterValue": {"publish_days": "3"}},
+            {"publishDays": 1},
+        )
+        for data, expected in zip(cases, ("7", "14", "3", "1")):
+            with self.subTest(data=data):
+                self.assertEqual(search_request_publish_days(request(data=data)), expected)
+        self.assertIsNone(search_request_publish_days(request(data={"propValueStr": {}})))
+
+    def test_mtop_business_success_is_separate_from_http_success(self):
+        self.assertTrue(mtop_response_succeeded({"ret": ["SUCCESS::调用成功"]}))
+        self.assertTrue(mtop_response_succeeded({"ret": "SUCCESS::调用成功"}))
+        self.assertFalse(mtop_response_succeeded({"ret": ["FAIL_SYS_ILLEGAL_ACCESS"]}))
+        self.assertFalse(mtop_response_succeeded({"data": {"resultList": []}}))
+
     def test_matches_version_and_post(self):
         for url in (URL, "https://" + API, "https://" + API + "/1.0/", "https://" + API + "/2.0/"):
             self.assertTrue(is_search_request(request(url), API))
@@ -295,17 +314,47 @@ class SearchMatchingTests(unittest.TestCase):
 
 
 class SearchBindingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_publish_filter_requires_the_requested_day_count(self):
+        for expected_days in (1, 3, 7, 14):
+            other_days = next(days for days in (1, 3, 7, 14) if days != expected_days)
+            with self.subTest(expected_days=expected_days):
+                page = EventPage()
+                previous = request(data={"keyword": "大疆无人机", "pageNumber": 1, "propValueStr": {}})
+                wrong_sort_only = request(data={
+                    "keyword": "大疆无人机", "pageNumber": 1,
+                    "sortField": "create", "sortValue": "desc", "propValueStr": {},
+                })
+                wrong_days = request(data={
+                    "keyword": "大疆无人机", "pageNumber": 1,
+                    "propValueStr": {"searchFilter": f"publishDays:{other_days};"},
+                })
+                selected_days = request(data={
+                    "keyword": "大疆无人机", "pageNumber": 1,
+                    "propValueStr": {"searchFilter": f"publishDays:{expected_days};"},
+                })
+                expected = SimpleNamespace(request=selected_days)
+
+                async with expect_new_search_response(
+                    page, API, expected_keyword="大疆无人机", expected_page_number=1,
+                    filters_changed_from=previous, expected_publish_days=expected_days,
+                ) as info:
+                    for req in (wrong_sort_only, wrong_days, selected_days):
+                        page.emit("request", req)
+                    page.emit("response", expected)
+
+                self.assertIs(await info.value, expected)
+
     async def test_pagination_requires_expected_page_and_same_filter(self):
         page = FakePage()
         baseline = request(data={"keyword": "大疆无人机", "pageNumber": 1,
-                                 "propValueStr": {"searchFilter": "个人闲置"}})
+                                 "propValueStr": {"searchFilter": "个人闲置;publishDays:7;"}})
         desired = object()
         wrong_page = request(response=object(), data={"keyword": "大疆无人机", "pageNumber": 1,
-                                                    "propValueStr": {"searchFilter": "个人闲置"}})
+                                                    "propValueStr": {"searchFilter": "个人闲置;publishDays:7;"}})
         wrong_filter = request(response=object(), data={"keyword": "大疆无人机", "pageNumber": 2,
                                                       "propValueStr": {}})
         right = request(response=desired, data={"keyword": "大疆无人机", "pageNumber": 2,
-                                                "propValueStr": {"searchFilter": "个人闲置"}})
+                                                "propValueStr": {"searchFilter": "个人闲置;publishDays:7;"}})
 
         async def click(**_kwargs):
             for req in (wrong_page, wrong_filter, right):
@@ -319,6 +368,32 @@ class SearchBindingTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(result, desired)
         wrong_page.response.assert_not_awaited()
         wrong_filter.response.assert_not_awaited()
+
+    async def test_capture_new_request_requires_selected_publish_days(self):
+        page = FakePage()
+        wrong_days = request(response=object(), data={
+            "keyword": "大疆无人机", "pageNumber": 1,
+            "propValueStr": {"searchFilter": "publishDays:14;"},
+        })
+        right_days_response = object()
+        right_days = request(response=right_days_response, data={
+            "keyword": "大疆无人机", "pageNumber": 1,
+            "propValueStr": {"searchFilter": "publishDays:7;"},
+        })
+
+        async def submit_action():
+            page.emit(wrong_days)
+            page.emit(right_days)
+
+        response = await capture_new_request_response(
+            page, API, submit_action,
+            expected_keyword="大疆无人机", expected_page_number=1,
+            expected_publish_days=7,
+        )
+
+        self.assertIs(response, right_days_response)
+        wrong_days.response.assert_not_awaited()
+        right_days.response.assert_awaited_once()
 
     async def test_binds_first_matching_new_request_not_old_response(self):
         page = FakePage()

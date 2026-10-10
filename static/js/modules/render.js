@@ -1516,7 +1516,7 @@ function renderTasksTable(tasks) {
         if (task.resale) {
             filterTagsList.push({ text: '转卖', active: true });
         }
-        if (task.new_publish_option) {
+        if (task.new_publish_option && task.new_publish_option !== '不限') {
             filterTagsList.push({ text: task.new_publish_option, active: true });
         }
         if (priceSortOrder === 'asc') {
@@ -1638,7 +1638,8 @@ function renderTasksTable(tasks) {
                                 <div class="filter-field inline-field">
                                     <span class="filter-label">新发布时间</span>
                                     <select class="filter-publish-option">
-                                        <option value="">最新</option>
+                                        <option value="不限" ${task.new_publish_option === '不限' ? 'selected' : ''}>不限（默认）</option>
+                                        <option value="" ${!task.new_publish_option ? 'selected' : ''}>最新</option>
                                         <option value="1天内" ${task.new_publish_option === '1天内' ? 'selected' : ''}>1天内</option>
                                         <option value="3天内" ${task.new_publish_option === '3天内' ? 'selected' : ''}>3天内</option>
                                         <option value="7天内" ${task.new_publish_option === '7天内' ? 'selected' : ''}>7天内</option>
@@ -1781,7 +1782,8 @@ function renderTasksTable(tasks) {
                                 <div class="filter-field inline-field">
                                     <span class="filter-label">新发布时间</span>
                                     <select class="filter-publish-option">
-                                        <option value="">最新</option>
+                                        <option value="不限" ${task.new_publish_option === '不限' ? 'selected' : ''}>不限（默认）</option>
+                                        <option value="" ${!task.new_publish_option ? 'selected' : ''}>最新</option>
                                         <option value="1天内" ${task.new_publish_option === '1天内' ? 'selected' : ''}>1天内</option>
                                         <option value="3天内" ${task.new_publish_option === '3天内' ? 'selected' : ''}>3天内</option>
                                         <option value="7天内" ${task.new_publish_option === '7天内' ? 'selected' : ''}>7天内</option>

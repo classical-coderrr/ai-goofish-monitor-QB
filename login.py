@@ -3,7 +3,7 @@ import os
 import json
 from datetime import datetime
 
-from playwright.async_api import async_playwright
+from playwright.async_api import async_playwright, TimeoutError as PlaywrightTimeoutError
 from src.logging_config import setup_logging, get_logger
 from src.portable.app_paths import get_portable_runtime_paths, portable_browser_executable
 
@@ -370,6 +370,7 @@ async def main():
         # 使用桌面版浏览器上下文（与旧版 login.py 相同）
         context = await browser.new_context(**_default_context_options())
         page = await context.new_page()
+        login_successful = False
 
         try:
             logger.info("正在打开咸鱼首页...", extra={"event": "login_open_home"})
@@ -377,16 +378,24 @@ async def main():
             logger.info("等待页面加载完成...", extra={"event": "login_wait_page"})
 
             # 等待登录按钮出现并点击
-            await page.wait_for_selector("div.nick--RyNYtDXM", timeout=60000)
-            await page.click("div.nick--RyNYtDXM")
-            logger.info("已点击登录按钮", extra={"event": "login_click_button"})
+            try:
+                await page.wait_for_selector("div.nick--RyNYtDXM", timeout=60000)
+                await page.click("div.nick--RyNYtDXM")
+                logger.info("已点击登录按钮", extra={"event": "login_click_button"})
+            except PlaywrightTimeoutError as e:
+                # 验证弹窗可能遮挡按钮，或验证完成后按钮已变化；继续检测登录态。
+                logger.warning(
+                    "登录按钮等待或点击超时，继续等待登录及验证完成，请勿关闭浏览器",
+                    extra={"event": "login_button_timeout", "error": str(e)},
+                    exc_info=True
+                )
 
             # 等待登录完成 - 这里我们监听页面变化，当登录iframe消失时认为登录完成
             logger.info("=" * 50, extra={"event": "login_prompt"})
             logger.info(
                 "自动登录程序已启动，请在打开的浏览器窗口中登录您的咸鱼账号。\n"
                 "推荐使用APP扫码登录。\n"
-                "登录成功后，登录窗口将自动消失，无需手动关闭。",
+                "登录成功并保存凭证后，浏览器将停留1分钟再自动关闭，无需手动关闭。",
                 extra={"event": "login_prompt"}
             )
             logger.info("=" * 50, extra={"event": "login_prompt"})
@@ -412,8 +421,6 @@ async def main():
                 # 2. 访问个人页面
                 # 3. 检查是否再次弹出登录frame，如果没有则登录成功
                 logger.info("正在等待登录完成...", extra={"event": "login_waiting"})
-
-                login_successful = False
 
                 # 最多等待300秒完成登录
                 for total_attempt in range(600):  # 300秒 / 0.5秒间隔
@@ -638,6 +645,20 @@ async def main():
                 exc_info=True
             )
         finally:
+            # 凭证仍按原时机抓取和保存，仅延迟成功登录后的浏览器关闭。
+            if login_successful:
+                try:
+                    logger.info(
+                        "账号凭证已保存，浏览器将停留60秒后自动关闭...",
+                        extra={"event": "login_browser_hold", "delay_seconds": 60}
+                    )
+                    await page.wait_for_timeout(60000)
+                except Exception as e:
+                    logger.warning(
+                        "登录后页面停留结束或浏览器已关闭",
+                        extra={"event": "login_browser_hold_interrupted", "error": str(e)},
+                        exc_info=True
+                    )
             # 关闭浏览器
             await browser.close()
 

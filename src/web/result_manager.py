@@ -138,6 +138,25 @@ def _matches_filters(record: Dict[str, Any], filters) -> bool:
     return True
 
 
+def _has_active_delete_filter(filters) -> bool:
+    if not filters:
+        return False
+
+    def get_value(name):
+        if isinstance(filters, dict):
+            return filters.get(name)
+        return getattr(filters, name, None)
+
+    if bool(get_value("recommended_only")):
+        return True
+
+    for name in ("task_name", "keyword", "ai_criteria", "manual_keyword"):
+        value = str(get_value(name) or "").strip()
+        if value and value.lower() != "all":
+            return True
+    return False
+
+
 async def _load_records(filepath: str) -> List[Dict[str, Any]]:
     records: List[Dict[str, Any]] = []
     async with aiofiles.open(filepath, "r", encoding="utf-8") as f:
@@ -502,6 +521,11 @@ async def delete_results_batch(payload: DeleteResultsBatchRequest, request: Requ
     filename = payload.filename
     filters = payload.filters
     item_ids = [item_id for item_id in (payload.item_ids or []) if item_id]
+    if not item_ids and not _has_active_delete_filter(filters):
+        raise HTTPException(
+            status_code=400,
+            detail="请先勾选商品或设置有效筛选条件；未设置条件时已拒绝批量删除。",
+        )
 
     if owner_id:
         storage = get_storage()
@@ -512,6 +536,20 @@ async def delete_results_batch(payload: DeleteResultsBatchRequest, request: Requ
             if not matched_task:
                 raise HTTPException(status_code=404, detail="结果文件未找到。")
             target_tasks = [matched_task]
+
+        for task in target_tasks:
+            task_name = task.get("task_name")
+            records = storage.get_results(task_name, owner_id=owner_id, limit=50000, offset=0)
+            records = [_decorate_record(record, task) for record in records]
+            if item_ids:
+                matching_records = [record for record in records if _extract_item_id(record) in item_ids]
+            else:
+                matching_records = [record for record in records if _matches_filters(record, filters)]
+            if records and len(matching_records) == len(records):
+                raise HTTPException(
+                    status_code=400,
+                    detail="批量操作会删除该任务的全部记录；为防误删，请使用明确的结果文件删除操作。",
+                )
 
         total_deleted = 0
         touched_files: List[str] = []

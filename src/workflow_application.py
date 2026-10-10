@@ -10,7 +10,7 @@ from pathlib import Path
 from filelock import FileLock
 
 from src.file_safety import check_scoped_path
-from src.prompt_workflow import WorkflowError, validate_final_prompt
+from src.prompt_workflow import WorkflowError, validate_final_prompt, effective_answers
 
 logger = logging.getLogger(__name__)
 
@@ -67,12 +67,42 @@ def _write_criteria(path, text):
 
 
 def apply_to_task(record, target, *, owner_id, storage, backend, config_path=None, path_resolver=None):
-    if record.get("status") != "completed" or validate_final_prompt(record.get("result", "")):
-        raise WorkflowError("只有检查通过的完整运行结果才能应用到任务。")
+    if record.get("status") != "completed":
+        raise WorkflowApplyConflict("本次运行尚未完成，暂时不能应用。")
+    if record.get("can_apply", True) is False:
+        raise WorkflowApplyConflict("存在未解决冲突，不能将该草稿应用到任务。")
+    if validate_final_prompt(record.get("result", "")):
+        raise WorkflowError("最终提示词未通过程序检查，不能应用到任务。")
     if path_resolver is None:
         from src.user_file_store import resolve_virtual_task_file
         path_resolver = resolve_virtual_task_file
-    reference_name = record["reference_name"]
+    reference_name = record.get("reference_name")
+    latest_answers = {}
+    for answer in effective_answers(record):
+        if isinstance(answer, dict) and answer.get("field_key"):
+            latest_answers[answer["field_key"]] = answer
+    resolved_description = str(record.get("description") or "")
+    if latest_answers:
+        additions = ["", "【用户补充确认】"]
+        for answer in latest_answers.values():
+            disposition = "（不作为筛选限制）" if answer.get("answer_type") == "unknown" else ""
+            additions.append(f"- {answer.get('question') or answer.get('field_key')}：{answer.get('answer', '')}{disposition}")
+        resolved_description += "\n" + "\n".join(additions)
+    confirmed_requirements = [item for item in record.get("requirements", [])
+                              if item.get("confirmation") == "confirmed" and item.get("source") in {"user_text", "clarification", "manual"}]
+    confirmed_requirements = [item for item in confirmed_requirements
+                              if not (item.get("source") == "user_text" and item.get("value") == str(record.get("description") or "").strip())]
+    if confirmed_requirements:
+        additions = ["", "【工作流整理后的已确认需求】"]
+        for item in confirmed_requirements:
+            if item.get("importance") in {"unlimited", "unknown"}:
+                disposition = "（不作为筛选限制）"
+            elif item.get("importance") == "preference":
+                disposition = "（偏好）"
+            else:
+                disposition = "（硬要求）"
+            additions.append(f"- {item.get('name', '需求')}：{item.get('value', '')}{disposition}")
+        resolved_description += "\n" + "\n".join(additions)
 
     def prepare(task):
         task_identity = str(task.get("stable_task_id") or task.get("id") or task["task_name"])
@@ -80,7 +110,10 @@ def apply_to_task(record, target, *, owner_id, storage, backend, config_path=Non
         filename = f"criteria/workflow_{uuid.UUID(record['id']).hex}_{suffix}.txt"
         path = path_resolver(filename, owner_id=owner_id, for_write=True)
         _write_criteria(Path(path), record["result"])
-        return {"description": record["description"], "ai_prompt_base_file": "prompts/" + reference_name, "ai_prompt_criteria_file": filename}
+        updates = {"description": resolved_description, "ai_prompt_criteria_file": filename}
+        if reference_name:
+            updates["ai_prompt_base_file"] = "prompts/" + reference_name
+        return updates
 
     if backend == "postgres":
         from src.storage.models import Task

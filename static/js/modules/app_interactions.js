@@ -1271,6 +1271,7 @@ function initAppInteractions(mainContent) {
     // --- 编辑任务模态框逻辑 ---
     const editTaskModal = document.getElementById('edit-task-modal');
     if (editTaskModal) {
+        let originalEditCriteriaContent = null;
         const closeBtn = document.getElementById('close-edit-task-modal-btn');
         const cancelBtn = document.getElementById('cancel-edit-task-btn');
         const saveBtn = document.getElementById('save-edit-task-btn');
@@ -1401,6 +1402,16 @@ function initAppInteractions(mainContent) {
                     : `prompts/${referenceFile}`;
             }
 
+            const criteriaFile = editTaskModal.dataset.criteriaFile || '';
+            const criteriaMatch = criteriaFile.match(/^criteria[\\/](.+)$/i);
+            const criteriaTextarea = document.getElementById('edit-criteria-content');
+            const criteriaContent = criteriaTextarea?.value ?? '';
+            const criteriaNeedsSave = Boolean(criteriaMatch)
+                && originalEditCriteriaContent !== null
+                && criteriaContent !== originalEditCriteriaContent;
+            const criteriaCouldNotLoad = Boolean(criteriaMatch) && originalEditCriteriaContent === null;
+            let taskSettingsSaved = false;
+
             saveBtn.disabled = true;
             if (btnText) btnText.textContent = '保存中...';
             if (spinner) spinner.style.display = 'inline-block';
@@ -1408,14 +1419,40 @@ function initAppInteractions(mainContent) {
             try {
                 const result = await updateTask(taskId, data);
                 if (result) {
+                    taskSettingsSaved = true;
+                    if (criteriaNeedsSave) {
+                        const filename = criteriaMatch[1].split(/[\\/]/).pop();
+                        const response = await fetch(`/api/criteria/${encodeURIComponent(filename)}`, {
+                            method: 'PUT',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ content: criteriaContent }),
+                        });
+                        if (!response.ok) {
+                            let errorData = {};
+                            try {
+                                errorData = await response.json();
+                            } catch (parseError) {
+                                console.error('读取AI标准保存错误响应失败:', parseError);
+                            }
+                            throw new Error(errorData.detail || 'AI标准保存失败');
+                        }
+                        originalEditCriteriaContent = criteriaContent;
+                    }
+
                     closeEditTaskModal();
                     // 刷新任务列表
                     const tasks = await fetchTasks();
                     renderTasksInto(document.getElementById('tasks-table-container'), tasks);
+                    if (criteriaCouldNotLoad) {
+                        Notification.warning('任务设置已保存，但AI标准未能加载，本次没有保存AI标准。请重新打开后再编辑。');
+                    }
                 }
             } catch (error) {
-                console.error('保存任务失败:', error);
-                Notification.error(`保存失败: ${error.message}`);
+                console.error('保存任务或AI标准失败:', error);
+                const message = taskSettingsSaved
+                    ? `任务设置已保存，但AI标准保存失败: ${error.message}`
+                    : `保存失败: ${error.message}`;
+                Notification.error(message);
             } finally {
                 saveBtn.disabled = false;
                 if (btnText) btnText.textContent = '保存更改';
@@ -1425,6 +1462,7 @@ function initAppInteractions(mainContent) {
 
         // 全局函数：打开编辑任务模态框
         window.openEditTaskModal = async function (taskData, taskId) {
+            editTaskModal.dataset.criteriaFile = taskData.ai_prompt_criteria_file || '';
             // 填充表单
             document.getElementById('edit-task-id').value = taskId;
             document.getElementById('edit-task-enabled').checked = taskData.enabled || false;
@@ -1534,6 +1572,7 @@ function initAppInteractions(mainContent) {
             const regenerateBtn = document.getElementById('edit-regenerate-criteria-btn');
 
             const criteriaFile = taskData.ai_prompt_criteria_file || '';
+            originalEditCriteriaContent = null;
 
             if (criteriaFile) {
                 const isRequirement = criteriaFile.includes('requirement');
@@ -1582,7 +1621,9 @@ function initAppInteractions(mainContent) {
                     const response = await fetch(`/api/criteria/${encodeURIComponent(filename)}`);
                     if (response.ok) {
                         const data = await response.json();
-                        criteriaTextarea.value = data.content || '(暂无内容)';
+                        const content = typeof data.content === 'string' ? data.content : '';
+                        criteriaTextarea.value = content;
+                        originalEditCriteriaContent = criteriaTextarea.value;
                     } else {
                         criteriaTextarea.value = '(无法加载)';
                     }
