@@ -8,7 +8,7 @@
     <link rel="icon" type="image/png" href="/images/logo/favicon 32x32.png" sizes="32x32">
     <link rel="stylesheet" href="/static/css/style.css">
     <link rel="stylesheet" href="/static/css/bayes_visual.css">
-    <link rel="stylesheet" href="/static/css/prompt_workflow.css">
+    <link rel="stylesheet" href="/static/css/prompt_workflow.css?v=20261008-clarification-1">
     <!-- SweetAlert2 -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css">
     <style>
@@ -627,6 +627,7 @@
                     <div class="form-group">
                         <label for="new-publish-option">新发布时间</label>
                         <select id="new-publish-option" name="new_publish_option" class="styled-select">
+                            <option value="不限" selected>不限（默认）</option>
                             <option value="">最新</option>
                             <option value="1天内">1天内</option>
                             <option value="3天内">3天内</option>
@@ -827,6 +828,7 @@
                     <div class="form-group">
                         <label for="edit-new-publish-option">新发布时间</label>
                         <select id="edit-new-publish-option" name="new_publish_option" class="styled-select">
+                            <option value="不限">不限（默认）</option>
                             <option value="">最新</option>
                             <option value="1天内">1天内</option>
                             <option value="3天内">3天内</option>
@@ -1274,9 +1276,9 @@
     <script src="/static/js/modules/notifications_view.js"></script>
     <script src="/static/js/modules/settings_view.js"></script>
     <script src="/static/js/modules/bayes_visual_manager.js"></script>
-    <script src="/static/js/modules/app_interactions.js"></script>
-    <script src="/static/js/modules/navigation.js?v=20261008-background-poll-1"></script>
-    <script src="/static/js/modules/prompt_workflow.js?v=20261008-background-poll-1"></script>
+    <script src="/static/js/modules/app_interactions.js?v=20261010-manual-criteria-save-1"></script>
+    <script src="/static/js/modules/navigation.js?v=20261008-agent-prompts-1"></script>
+    <script src="/static/js/modules/prompt_workflow.js?v=20261008-clarification-1"></script>
     <script src="/static/js/score_modal.js"></script>
     <script src="/static/js/bayes_init.js"></script>
     <script src="/static/js/main.js"></script>

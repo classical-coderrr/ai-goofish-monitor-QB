@@ -66,7 +66,7 @@ class Task(VisualFilterSettings):
     brand_new: Optional[bool] = False
     strict_selected: Optional[bool] = False
     resale: Optional[bool] = False
-    new_publish_option: Optional[str] = Field(None, pattern="^(1天内|3天内|7天内|14天内)$")
+    new_publish_option: Optional[str] = Field(None, pattern="^(不限|1天内|3天内|7天内|14天内)$")
     region: Optional[str] = Field(None, pattern="^[\u4e00-\u9fa5]+(/[\u4e00-\u9fa5]+)*$")
 
     @field_validator("new_publish_option", "region", "price_sort_order", mode="before")
@@ -105,7 +105,7 @@ class TaskUpdate(VisualFilterSettings):
     brand_new: Optional[bool] = None
     strict_selected: Optional[bool] = None
     resale: Optional[bool] = None
-    new_publish_option: Optional[str] = Field(None, pattern="^(1天内|3天内|7天内|14天内)$")
+    new_publish_option: Optional[str] = Field(None, pattern="^(不限|1天内|3天内|7天内|14天内)$")
     region: Optional[str] = Field(None, pattern="^[\u4e00-\u9fa5]+(/[\u4e00-\u9fa5]+)*$")
 
     @field_validator("new_publish_option", "region", "price_sort_order", mode="before")
@@ -135,7 +135,7 @@ class TaskGenerateRequest(VisualFilterSettings):
     brand_new: bool = False
     strict_selected: bool = False
     resale: bool = False
-    new_publish_option: Optional[str] = Field(None, pattern="^(1天内|3天内|7天内|14天内)$")
+    new_publish_option: Optional[str] = Field(None, pattern="^(不限|1天内|3天内|7天内|14天内)$")
     region: Optional[str] = Field(None, pattern="^[\u4e00-\u9fa5]+(/[\u4e00-\u9fa5]+)*$")
 
     @field_validator("new_publish_option", "region", "price_sort_order", mode="before")
@@ -166,7 +166,7 @@ class TaskGenerateRequestWithReference(VisualFilterSettings):
     brand_new: bool = False
     strict_selected: bool = False
     resale: bool = False
-    new_publish_option: Optional[str] = Field(None, pattern="^(1天内|3天内|7天内|14天内)$")
+    new_publish_option: Optional[str] = Field(None, pattern="^(不限|1天内|3天内|7天内|14天内)$")
     region: Optional[str] = Field(None, pattern="^[\u4e00-\u9fa5]+(/[\u4e00-\u9fa5]+)*$")
 
     @field_validator("new_publish_option", "region", "price_sort_order", mode="before")

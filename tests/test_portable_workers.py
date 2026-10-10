@@ -202,6 +202,7 @@ class PortableWorkerPathTests(unittest.TestCase):
             config.PORTABLE_MODE = True
             config._portable_paths = paths
             config.STORAGE_BACKEND = lambda: "local"
+            config.get_env_value = lambda key, default=None, type_converter=str: default
             config.client = object()
             config.MODEL_NAME = lambda: "unused"
             sys.modules["src.config"] = config

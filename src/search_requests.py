@@ -84,14 +84,91 @@ def search_request_data(request):
         return None
 
 
+def _normalize_publish_days(value):
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        days = int(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+    return str(days) if days > 0 else None
+
+
+def _publish_days_in_filter_value(value):
+    """Read only the selected publish-age value from known filter payloads."""
+    if isinstance(value, dict):
+        for key in ("publishDays", "publish_days"):
+            if key in value:
+                days = _normalize_publish_days(value.get(key))
+                if days is not None:
+                    return days
+        for nested in value.values():
+            days = _publish_days_in_filter_value(nested)
+            if days is not None:
+                return days
+        return None
+    if isinstance(value, (list, tuple)):
+        for nested in value:
+            days = _publish_days_in_filter_value(nested)
+            if days is not None:
+                return days
+        return None
+    if not isinstance(value, str):
+        return None
+
+    text = value.strip()
+    if not text:
+        return None
+    try:
+        decoded = json.loads(text)
+    except (TypeError, ValueError, json.JSONDecodeError):
+        decoded = None
+    if isinstance(decoded, (dict, list)):
+        days = _publish_days_in_filter_value(decoded)
+        if days is not None:
+            return days
+
+    match = re.search(r"publishDays\s*[:=]\s*['\"]?(\d+)['\"]?", text)
+    return _normalize_publish_days(match.group(1)) if match else None
+
+
+def search_request_publish_days(request):
+    """Return publishDays from the search request without exposing its payload."""
+    data = search_request_data(request)
+    if data is None:
+        return None
+    direct = _normalize_publish_days(data.get("publishDays", data.get("publish_days")))
+    if direct is not None:
+        return direct
+    for field in ("propValueStr", "extraFilterValue"):
+        days = _publish_days_in_filter_value(data.get(field))
+        if days is not None:
+            return days
+    return None
+
+
+def mtop_response_succeeded(payload):
+    """Return true only when an MTOP payload reports a SUCCESS business code."""
+    if not isinstance(payload, dict):
+        return False
+    ret = payload.get("ret")
+    values = [ret] if isinstance(ret, str) else ret
+    return isinstance(values, (list, tuple)) and any(
+        isinstance(value, str) and value.startswith("SUCCESS::")
+        for value in values
+    )
+
+
 def _filter_semantics(data):
     return {field: data.get(field) for field in _FILTER_FIELDS if field in data}
 
 
 def _matches_search_intent(request, expected_keyword=None, expected_page_number=None,
-                           filters_changed_from=None, filters_same_as=None):
+                           filters_changed_from=None, filters_same_as=None,
+                           expected_publish_days=None):
     if all(value is None for value in (
         expected_keyword, expected_page_number, filters_changed_from, filters_same_as,
+        expected_publish_days,
     )):
         return True
     data = search_request_data(request)
@@ -101,6 +178,10 @@ def _matches_search_intent(request, expected_keyword=None, expected_page_number=
         return False
     if expected_page_number is not None and str(data.get("pageNumber")) != str(expected_page_number):
         return False
+    if expected_publish_days is not None:
+        expected_days = _normalize_publish_days(expected_publish_days)
+        if expected_days is None or search_request_publish_days(request) != expected_days:
+            return False
     if filters_changed_from is not None:
         previous = search_request_data(filters_changed_from)
         if previous is None or _filter_semantics(data) == _filter_semantics(previous):
@@ -115,7 +196,7 @@ def _matches_search_intent(request, expected_keyword=None, expected_page_number=
 @asynccontextmanager
 async def expect_new_search_response(page, url_pattern: str, timeout_ms: int = 20000,
                                      expected_keyword=None, expected_page_number=None,
-                                     filters_changed_from=None):
+                                     filters_changed_from=None, expected_publish_days=None):
     """保持原 expect_response 的时限，排除动作前已在途的搜索响应。
 
     只认监听开启后第一个符合关键词、页码、筛选变化的新 Request 的对象身份，
@@ -130,6 +211,7 @@ async def expect_new_search_response(page, url_pattern: str, timeout_ms: int = 2
         nonlocal submitted_request
         if submitted_request is None and is_search_request(request, url_pattern) and _matches_search_intent(
             request, expected_keyword, expected_page_number, filters_changed_from,
+            expected_publish_days=expected_publish_days,
         ):
             submitted_request = request
 
@@ -146,7 +228,8 @@ async def expect_new_search_response(page, url_pattern: str, timeout_ms: int = 2
 
 async def capture_new_request_response(page, url_pattern: str, action, timeout_ms: int = 12000,
                                        expected_keyword=None, expected_page_number=None,
-                                       filters_changed_from=None, filters_same_as=None):
+                                       filters_changed_from=None, filters_same_as=None,
+                                       expected_publish_days=None):
     """只取动作之后新请求的响应，整个动作/请求/响应等待共享同一上限。"""
     if timeout_ms <= 0:
         raise ValueError("请求等待上限必须大于零")
@@ -155,6 +238,7 @@ async def capture_new_request_response(page, url_pattern: str, action, timeout_m
         async with page.expect_request(
             lambda request: is_search_request(request, url_pattern) and _matches_search_intent(
                 request, expected_keyword, expected_page_number, filters_changed_from, filters_same_as,
+                expected_publish_days=expected_publish_days,
             ), timeout=timeout_ms,
         ) as request_info:
             await action()

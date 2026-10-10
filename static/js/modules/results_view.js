@@ -318,6 +318,16 @@ async function initializeResultsView() {
             const aiCriteria = aiCriteriaFilter ? aiCriteriaFilter.value : 'all';
             const manualKeyword = manualKeywordFilter ? manualKeywordFilter.value : '';
             const deleteBySelection = selectedItemIds.length > 0;
+            const hasValueFilter = value => {
+                const normalized = String(value || '').trim().toLowerCase();
+                return Boolean(normalized) && normalized !== 'all';
+            };
+            const hasActiveFilter = recommendedOnly
+                || [taskName, keyword, aiCriteria, manualKeyword].some(hasValueFilter);
+            if (!deleteBySelection && !hasActiveFilter) {
+                Notification.warning('请先勾选要删除的商品，或设置至少一项筛选条件；未设置条件时不会删除全部结果。');
+                return;
+            }
             const confirmMessage = deleteBySelection
                 ? `你确定要删除选中的 ${selectedItemIds.length} 条结果吗？此操作不可恢复。`
                 : `你确定要按当前筛选条件删除结果吗？此操作不可恢复。`;

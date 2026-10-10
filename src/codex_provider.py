@@ -212,6 +212,32 @@ class CodexImageProcessor:
             requested_count=min(len(image_urls), self.max_images),
         )
 
+    async def prepare_local_images(self, image_paths: list[str]) -> PreparedCodexImages:
+        """Copy trusted workflow image derivatives into an invocation-scoped directory."""
+        if len(image_paths) > 3:
+            raise CodexProviderError("一次工作流最多处理3张图片。")
+        try:
+            temporary_directory = tempfile.TemporaryDirectory(prefix="goofish-workflow-codex-")
+        except OSError as exc:
+            raise CodexProviderError("无法创建 Codex 图片临时目录。") from exc
+        local_paths = []
+        try:
+            for index, raw_path in enumerate(image_paths, 1):
+                source = Path(raw_path)
+                suffix = source.suffix.lower()
+                if suffix not in {".jpg", ".jpeg", ".png", ".webp"}:
+                    raise CodexProviderError("工作流图片格式无效。")
+                data = source.read_bytes()
+                if not data or len(data) > 10 * 1024 * 1024:
+                    raise CodexProviderError("工作流模型图片为空或超过10 MiB。")
+                destination = Path(temporary_directory.name) / f"reference-{index}{suffix}"
+                destination.write_bytes(data)
+                local_paths.append(str(destination))
+        except Exception:
+            temporary_directory.cleanup()
+            raise
+        return PreparedCodexImages(temporary_directory, local_paths, 0, len(image_paths))
+
 class CodexProvider:
     def __init__(self, *, model_name: Optional[str] = None):
         self.command = os.getenv("CODEX_CLI_COMMAND", "codex").strip() or "codex"
@@ -434,6 +460,7 @@ class CodexProvider:
         prompt_text: str,
         *,
         timeout_seconds: Optional[int] = None,
+        response_schema: Optional[dict] = None,
     ) -> str:
         prepared_images = await self.prepare_images([])
         try:
@@ -442,6 +469,29 @@ class CodexProvider:
                 prepared_images,
                 attempt=1,
                 structured_output=False,
+                response_schema=response_schema,
+                include_image_instruction=False,
+                timeout_seconds=timeout_seconds,
+            )
+        finally:
+            prepared_images.cleanup()
+
+    async def generate_text_with_images_with_timeout(
+        self,
+        prompt_text: str,
+        image_paths: list[str],
+        *,
+        timeout_seconds: Optional[int] = None,
+        response_schema: Optional[dict] = None,
+    ) -> str:
+        prepared_images = await self.image_processor.prepare_local_images(image_paths)
+        try:
+            return await self.analyze(
+                prompt_text,
+                prepared_images,
+                attempt=1,
+                structured_output=False,
+                response_schema=response_schema,
                 include_image_instruction=False,
                 timeout_seconds=timeout_seconds,
             )
