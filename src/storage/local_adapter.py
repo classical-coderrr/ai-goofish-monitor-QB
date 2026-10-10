@@ -9,14 +9,14 @@ import os
 import json
 import uuid
 import hashlib
+import tempfile
 from pathlib import Path
 from datetime import datetime
 from typing import List, Optional, Dict, Any, Tuple
-from filelock import FileLock
-
 from .interface import StorageInterface
 from .utils import hash_password, verify_password, hash_token, generate_uuid
 from src.config import get_env_value, get_bool_env_value, DB_DEDUP_SCOPE
+from src.jsonl_result_lock import sync_jsonl_result_lock
 from src.storage.upstream_local import LocalUpstreamStore, mutate_local_task_config
 
 class LocalStorageAdapter(StorageInterface):
@@ -313,9 +313,10 @@ class LocalStorageAdapter(StorageInterface):
         result_file = self._get_result_file(task_name)
         item_id = self._extract_result_item_id(result)
         result_to_save = self._normalize_result_item_id(result, item_id) if item_id else result
-        
-        with open(result_file, 'a', encoding='utf-8') as f:
-            f.write(json.dumps(result_to_save, ensure_ascii=False) + '\n')
+
+        with sync_jsonl_result_lock(result_file):
+            with open(result_file, 'a', encoding='utf-8') as f:
+                f.write(json.dumps(result_to_save, ensure_ascii=False) + '\n')
         
         return result_to_save
     
@@ -432,37 +433,49 @@ class LocalStorageAdapter(StorageInterface):
     ) -> int:
         """删除监控结果"""
         result_file = self._get_result_file(task_name)
-        
-        if not result_file.exists():
-            return 0
-        
-        if item_ids is None:
-            # 删除所有
-            result_file.unlink()
-            return -1  # 表示删除了文件
-        
-        # 筛选保留的结果
-        kept = []
-        deleted = 0
-        
-        with open(result_file, 'r', encoding='utf-8') as f:
-            for line in f:
-                if line.strip():
-                    try:
-                        result = json.loads(line)
-                        result_item_id = result.get("商品信息", {}).get("商品ID")
-                        if result_item_id in item_ids:
-                            deleted += 1
-                        else:
+
+        with sync_jsonl_result_lock(result_file):
+            if not result_file.exists():
+                return 0
+
+            if item_ids is None:
+                result_file.unlink()
+                return -1  # 表示删除了文件
+
+            kept = []
+            deleted = 0
+
+            with open(result_file, 'r', encoding='utf-8') as f:
+                for line in f:
+                    if line.strip():
+                        try:
+                            result = json.loads(line)
+                            result_item_id = result.get("商品信息", {}).get("商品ID")
+                            if result_item_id in item_ids:
+                                deleted += 1
+                            else:
+                                kept.append(line)
+                        except json.JSONDecodeError:
                             kept.append(line)
-                    except json.JSONDecodeError:
-                        kept.append(line)
-        
-        # 重写文件
-        with open(result_file, 'w', encoding='utf-8') as f:
-            f.writelines(kept)
-        
-        return deleted
+
+            descriptor, temporary_path = tempfile.mkstemp(
+                prefix=f".{result_file.name}.",
+                suffix=".tmp",
+                dir=str(result_file.parent),
+            )
+            try:
+                with os.fdopen(descriptor, 'w', encoding='utf-8') as f:
+                    f.writelines(kept)
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.replace(temporary_path, result_file)
+            finally:
+                try:
+                    os.remove(temporary_path)
+                except FileNotFoundError:
+                    pass
+
+            return deleted
     
     # ============== 贝叶斯配置管理 ==============
     
