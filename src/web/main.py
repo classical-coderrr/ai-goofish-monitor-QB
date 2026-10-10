@@ -29,6 +29,7 @@ from src.web.result_manager import router as result_router
 from src.web.settings_manager import router as settings_router
 from src.web.notification_manager_v2 import router as notification_router
 from src.web.ai_manager import router as ai_router
+from src.web.prompt_workflow_api import router as workflow_router, startup_workflows, shutdown_workflows
 from src.web.account_manager import router as account_router
 from src.web.bayes_api import router as bayes_router
 from src.web.user_manager import router as user_router, groups_router
@@ -174,8 +175,12 @@ async def lifespan(app: FastAPI):
         # before this business application can start.  The legacy entry points
         # cannot acquire this state by importing the module.
         await portable_runtime_startup()
-        yield
-        await portable_runtime_shutdown()
+        await startup_workflows()
+        try:
+            yield
+        finally:
+            await shutdown_workflows()
+            await portable_runtime_shutdown()
         # Do not reuse legacy task reset/terminate behavior here.  Portable
         # controlled shutdown is completed by the Launcher in a later phase.
         return
@@ -196,7 +201,11 @@ async def lifespan(app: FastAPI):
     else:
         await _ensure_scheduler_started(reason="startup")
 
-    yield
+    await startup_workflows()
+    try:
+        yield
+    finally:
+        await shutdown_workflows()
 
     if scheduler.running:
         logger.info("正在关闭调度器...", extra={"event": "scheduler_shutdown"})
@@ -497,6 +506,7 @@ app.include_router(result_router)
 app.include_router(settings_router)
 app.include_router(notification_router)
 app.include_router(ai_router)
+app.include_router(workflow_router)
 app.include_router(account_router)
 app.include_router(bayes_router)
 app.include_router(user_router)

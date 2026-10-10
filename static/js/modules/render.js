@@ -751,10 +751,37 @@ function renderAISettings(settings) {
     const hasApiKey = Boolean(settings.OPENAI_API_KEY_SET);
     const apiKeyPlaceholder = hasApiKey ? '已设置，留空不修改' : '例如: sk-...';
     const apiKeyHint = hasApiKey ? '已保存API Key，出于安全原因不会回显明文；留空保存将保持不变。' : '你的AI模型服务商提供的API Key';
+    const codexModelName = String(settings.CODEX_MODEL_NAME || '').trim();
+    const codexModelPreset = codexModelName === 'gpt-6-luna' ? 'gpt-6-luna' : (codexModelName ? 'custom' : '');
+    const codexCustomModelName = codexModelPreset === 'custom' ? codexModelName : '';
 
     return `
             <form id="ai-settings-form">
                 <div class="form-group">
+                    <label for="ai-provider">AI 调用方式</label>
+                    <select id="ai-provider" name="AI_PROVIDER">
+                        <option value="openai_compatible" ${settings.AI_PROVIDER !== 'codex' ? 'selected' : ''}>OpenAI 兼容 API</option>
+                        <option value="codex" ${settings.AI_PROVIDER === 'codex' ? 'selected' : ''}>本机 Codex CLI</option>
+                    </select>
+                    <p class="form-hint">选择本机 Codex CLI 后，商品分析和分析标准生成会直接启动运行服务的本机 CLI。多用户模式下供应方式和模型选择按用户保存，但共用服务端 Codex CLI 登录身份与额度。</p>
+                </div>
+
+                <div class="form-group" data-ai-provider-codex-only ${settings.AI_PROVIDER === 'codex' ? '' : 'hidden'}>
+                    <label for="codex-model-preset">Codex 模型（可选）</label>
+                    <select id="codex-model-preset">
+                        <option value="" ${codexModelPreset === '' ? 'selected' : ''}>使用 Codex CLI 默认模型</option>
+                        <option value="gpt-6-luna" ${codexModelPreset === 'gpt-6-luna' ? 'selected' : ''}>GPT-6 Luna</option>
+                        <option value="custom" ${codexModelPreset === 'custom' ? 'selected' : ''}>自定义模型 ID</option>
+                    </select>
+                    <div id="codex-custom-model-group" ${codexModelPreset === 'custom' ? '' : 'hidden'}>
+                        <label for="codex-custom-model-name">自定义模型 ID</label>
+                        <input type="text" id="codex-custom-model-name" value="${escapeHtml(codexCustomModelName)}" maxlength="200" placeholder="例如：gpt-6-sol">
+                    </div>
+                    <input type="hidden" id="codex-model-name" name="CODEX_MODEL_NAME" value="${escapeHtml(codexModelName)}">
+                    <p class="form-hint">GPT-6 Luna 对应模型 ID：gpt-6-luna。选择默认模型时使用 Codex CLI 当前默认值；自定义项可填写其他模型 ID。CLI 程序路径在服务端 CODEX_CLI_COMMAND 配置。</p>
+                </div>
+
+                <div class="form-group" data-ai-provider-api-only ${settings.AI_PROVIDER === 'codex' ? 'hidden' : ''}>
                     <label for="openai-api-key">API Key<span class="required-pill">必填</span></label>
                     <div style="position: relative;">
                         <input type="password" id="openai-api-key" name="OPENAI_API_KEY" value="" placeholder="${apiKeyPlaceholder}" ${hasApiKey ? '' : 'required'}>
@@ -768,31 +795,31 @@ function renderAISettings(settings) {
                     <p class="form-hint">${apiKeyHint}</p>
                 </div>
 
-                <div class="form-group">
+                <div class="form-group" data-ai-provider-api-only ${settings.AI_PROVIDER === 'codex' ? 'hidden' : ''}>
                     <label for="openai-base-url">API Base URL<span class="required-pill">必填</span></label>
                     <input type="text" id="openai-base-url" name="OPENAI_BASE_URL" value="${settings.OPENAI_BASE_URL || ''}" placeholder="例如: https://api.openai.com/v1/" required>
                     <p class="form-hint">AI模型的API接口地址，必须兼容OpenAI格式</p>
                 </div>
 
-                <div class="form-group">
+                <div class="form-group" data-ai-provider-api-only ${settings.AI_PROVIDER === 'codex' ? 'hidden' : ''}>
                     <label for="openai-model-name">模型名称<span class="required-pill">必填</span></label>
                     <input type="text" id="openai-model-name" name="OPENAI_MODEL_NAME" value="${settings.OPENAI_MODEL_NAME || ''}" placeholder="例如: gemini-2.5-pro" required>
                     <p class="form-hint">你要使用的具体模型名称，必须支持图片分析</p>
                 </div>
 
-                <div class="form-group">
+                <div class="form-group" data-ai-provider-api-only ${settings.AI_PROVIDER === 'codex' ? 'hidden' : ''}>
                     <label for="ai-max-tokens-param-name">tokens字段名<span class="required-pill">必填</span></label>
                     <input type="text" id="ai-max-tokens-param-name" name="AI_MAX_TOKENS_PARAM_NAME" value="${settings.AI_MAX_TOKENS_PARAM_NAME ?? ''}" placeholder="例如: max_tokens 或 max_completion_tokens">
                     <p class="form-hint">不同模型字段名不同（豆包常用 max_completion_tokens），留空将回退为OpenAI格式默认字段 max_tokens</p>
                 </div>
 
-                <div class="form-group">
+                <div class="form-group" data-ai-provider-api-only ${settings.AI_PROVIDER === 'codex' ? 'hidden' : ''}>
                     <label for="ai-max-tokens-limit">输出tokens上限<span class="required-pill">必填</span></label>
                     <input type="number" id="ai-max-tokens-limit" name="AI_MAX_TOKENS_LIMIT" value="${settings.AI_MAX_TOKENS_LIMIT ?? ''}" min="1" max="200000" placeholder="例如: 20000">
                     <p class="form-hint">用于限制模型输出长度，若默认输出上限过小会导致ai标准截断影响输出效果或报错，建议根据模型实际能力填写推荐不少于10000</p>
                 </div>
 
-                <div class="form-group">
+                <div class="form-group" data-ai-provider-api-only ${settings.AI_PROVIDER === 'codex' ? 'hidden' : ''}>
                     <div style="display: flex; align-items: center; gap: 8px;">
                         <label class="switch">
                             <input type="checkbox" id="ai-parameter-fallback-enabled" name="AI_PARAMETER_FALLBACK_ENABLED" aria-label="参数兼容回退" ${settings.AI_PARAMETER_FALLBACK_ENABLED === true ? 'checked' : ''}>
@@ -805,7 +832,7 @@ function renderAISettings(settings) {
                     </div>
                 </div>
 
-                <div class="form-group">
+                <div class="form-group" data-ai-provider-api-only ${settings.AI_PROVIDER === 'codex' ? 'hidden' : ''}>
                     <div style="display: flex; align-items: center; gap: 8px;">
                         <label class="switch">
                             <input type="checkbox" id="ai-reasoning-fallback-enabled" name="AI_REASONING_FALLBACK_ENABLED" aria-label="兼容网关内容回退" ${settings.AI_REASONING_FALLBACK_ENABLED === true ? 'checked' : ''}>
@@ -818,7 +845,7 @@ function renderAISettings(settings) {
                     </div>
                 </div>
 
-                <div class="form-group">
+                <div class="form-group" data-ai-provider-api-only ${settings.AI_PROVIDER === 'codex' ? 'hidden' : ''}>
                     <div style="display: flex; align-items: center; gap: 8px;">
                         <label class="switch">
                             <input type="checkbox" id="enable-thinking" name="ENABLE_THINKING" ${settings.ENABLE_THINKING ? 'checked' : ''}>
@@ -831,7 +858,7 @@ function renderAISettings(settings) {
                     </div>
                 </div>
 
-                <div class="form-group">
+                <div class="form-group" data-ai-provider-api-only ${settings.AI_PROVIDER === 'codex' ? 'hidden' : ''}>
                     <div style="display: flex; align-items: center; gap: 8px;">
                         <label class="switch">
                             <input type="checkbox" id="enable-response-format" name="ENABLE_RESPONSE_FORMAT" ${settings.ENABLE_RESPONSE_FORMAT ? 'checked' : ''}>
@@ -852,7 +879,7 @@ function renderAISettings(settings) {
                         </label>
                         <div style="flex: 1;">
                             <div style="font-weight: 500;">开启AI多模态输入</div>
-                            <p class="form-hint" style="margin: 2px 0;">开启后将商品图片以image_url方式传入模型进行视觉评估</p>
+                            <p class="form-hint" style="margin: 2px 0;">开启后将商品图片传入所选模型进行视觉评估；Codex CLI 模式会先下载到临时文件</p>
                         </div>
                     </div>
                 </div>
@@ -1099,10 +1126,12 @@ function renderResultsGrid(data) {
         const recommendationLevel = typeof ai.recommendation_level === 'string' ? ai.recommendation_level : '';
         const levelIsRecommended = recommendationLevel ? recommendedLevels.has(recommendationLevel) : null;
         const isRecommended = levelIsRecommended !== null ? levelIsRecommended : ai.is_recommended === true;
-        const recommendationClass = isRecommended ? 'recommended' : 'not-recommended';
+        const recommendationClass = ai.analysis_stage === 'CANDIDATE_ONLY' ? 'candidate'
+            : isRecommended ? 'recommended' : 'not-recommended';
         const confidenceScore = typeof ai.confidence_score === 'number' ? ai.confidence_score : null;
         const confidenceText = confidenceScore !== null ? confidenceScore.toFixed(2) : '';
-        const levelText = recommendationLevel ? (levelTextMap[recommendationLevel] || recommendationLevel) : '';
+        const levelText = ai.analysis_stage === 'CANDIDATE_ONLY' ? '候选（未做AI推荐）'
+            : recommendationLevel ? (levelTextMap[recommendationLevel] || recommendationLevel) : '';
         const recommendationText = levelText
             ? (confidenceText ? `${levelText} (${confidenceText})` : levelText)
             : (ai.is_recommended === true ? '推荐' : (ai.is_recommended === false ? '不推荐' : '待定'));
@@ -1183,6 +1212,17 @@ function renderResultsGrid(data) {
                         </div>`;
         };
 
+        const buildVisualGateHtml = () => {
+            const check = ai.image_prefilter || item.image_prefilter;
+            if (!check) return '';
+            const labels = { PASS: '已通过', FAIL: '未通过，已排除', UNKNOWN: '无法确认，已排除' };
+            const images = Array.isArray(check.image_indices) && check.image_indices.length
+                ? `（本次附件${check.image_indices.join('、')}）` : '';
+            return `<details class="visual-filter-result"><summary>图片预筛：${escapeHtml(labels[check.status] || '无法确认')}</summary>
+                <p>${escapeHtml(String(check.requirement || ''))}</p>
+                <p>${escapeHtml(String(check.evidence || ''))}${escapeHtml(images)}</p></details>`;
+        };
+
         // 只存储必要的信息用于发送通知
         const notificationData = {
             商品信息: {
@@ -1200,7 +1240,8 @@ function renderResultsGrid(data) {
                 is_recommended: ai.is_recommended,
                 reason: ai.reason,
                 risk_tags: ai.risk_tags,
-                action_required: ai.action_required
+                action_required: ai.action_required,
+                program_gate: ai.program_gate
             },
             爬取时间: item.公开信息浏览时间,
             搜索关键字: item.搜索关键字,
@@ -1358,6 +1399,7 @@ function renderResultsGrid(data) {
                 return `<strong>AI建议: ${escapeHtml(recommendationText)}</strong>`;
             })()}
                         <p title="${escapeHtml(ai.reason) || ''}">原因: ${highlightKeyword(escapeHtml(ai.reason), manualKeyword) || '无分析'}</p>
+                        ${buildVisualGateHtml()}
                         ${buildSellerProfileHtml()}
                     </div>
                     <div class="card-footer">
@@ -1461,6 +1503,12 @@ function renderTasksTable(tasks) {
         }
         if (task.brand_new) {
             filterTagsList.push({ text: '全新', active: true });
+        }
+        if (task.image_prefilter_enabled) {
+            filterTagsList.push({ text: 'AI图片预筛', active: true });
+        }
+        if (task.ai_recommendation_enabled === false) {
+            filterTagsList.push({ text: '仅保存候选', active: true });
         }
         if (task.strict_selected) {
             filterTagsList.push({ text: '严选', active: true });

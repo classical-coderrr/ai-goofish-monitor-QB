@@ -74,8 +74,11 @@ async def run_ai_health(payload: dict = None, user: dict = Depends(_require_ai_a
 @router.post("/api/settings/ai/test")
 async def test_ai_settings(settings: dict, user: dict = Depends(_require_ai_access)):
     """测试 AI 模型配置是否可用（从 Web 进程发起）。"""
+    options = settings if isinstance(settings, dict) else {}
+    ai_provider = str(options.get("AI_PROVIDER") or "openai_compatible").strip().lower()
+    if ai_provider not in {"openai_compatible", "codex"}:
+        raise HTTPException(status_code=400, detail="AI_PROVIDER 仅支持 openai_compatible 或 codex。")
     if src.config.PORTABLE_MODE:
-        options = settings if isinstance(settings, dict) else {}
         if options.get("confirmed") is not True:
             raise HTTPException(status_code=400, detail="发送测试请求前必须明确确认目标服务、模型及可能费用")
         request_id = options.get("request_id")
@@ -86,6 +89,23 @@ async def test_ai_settings(settings: dict, user: dict = Depends(_require_ai_acce
         }
         result = await run_portable_ai_manual_test(user, request_id, overrides)
         return {"success": result.get("status") == "success", "message": result["message"], "test": result}
+
+    if ai_provider == "codex":
+        from src.codex_provider import CodexProvider
+
+        model_name = options.get("CODEX_MODEL_NAME")
+        if model_name is not None and (
+            not isinstance(model_name, str)
+            or len(model_name.strip()) > 200
+            or any(ord(character) < 32 for character in model_name)
+        ):
+            raise HTTPException(status_code=400, detail="CODEX_MODEL_NAME 必须是 200 字符以内的文本。")
+        result = await CodexProvider(model_name=str(model_name or "").strip()).test_connection()
+        return {
+            "success": result.get("success") is True,
+            "message": result.get("message") or "Codex CLI 连接测试失败。",
+            "test": result,
+        }
 
     snapshot = await run_ai_health_check(
         user,

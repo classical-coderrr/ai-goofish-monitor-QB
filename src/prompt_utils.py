@@ -4,7 +4,7 @@ import os
 import sys
 import uuid
 from pathlib import Path
-from typing import Optional, Tuple
+from typing import Any, Optional, Tuple
 
 import aiofiles
 import httpx
@@ -135,7 +135,9 @@ def _get_owner_default_api_config(owner_id: Optional[str]) -> dict:
         return {}
 
 
-def _resolve_criteria_ai_runtime(owner_id: Optional[str]) -> Tuple[AsyncOpenAI, str, Optional[httpx.AsyncClient]]:
+def _resolve_criteria_ai_runtime(
+    owner_id: Optional[str],
+) -> Tuple[Optional[AsyncOpenAI], str, Optional[httpx.AsyncClient], Optional[Any]]:
     """解析生成标准时应使用的 AI 客户端与模型。"""
     if config.STORAGE_BACKEND() == "postgres":
         normalized_owner_id = str(owner_id or "").strip()
@@ -144,6 +146,15 @@ def _resolve_criteria_ai_runtime(owner_id: Optional[str]) -> Tuple[AsyncOpenAI, 
 
         user_api_config = _get_owner_default_api_config(normalized_owner_id)
         extra_config = user_api_config.get("extra_config") if isinstance(user_api_config.get("extra_config"), dict) else {}
+        ai_provider = str(extra_config.get("AI_PROVIDER") or "openai_compatible").strip().lower()
+        if ai_provider == "codex":
+            from src.codex_provider import CodexProvider
+
+            return None, str(extra_config.get("CODEX_MODEL_NAME") or "").strip(), None, CodexProvider(
+                model_name=str(extra_config.get("CODEX_MODEL_NAME") or "").strip()
+            )
+        if ai_provider != "openai_compatible":
+            raise RuntimeError("当前用户 AI 供应方式无效，请重新保存 AI 配置。")
 
         api_key = str(user_api_config.get("api_key") or "").strip()
         base_url = str(user_api_config.get("api_base_url") or "").strip()
@@ -172,19 +183,27 @@ def _resolve_criteria_ai_runtime(owner_id: Optional[str]) -> Tuple[AsyncOpenAI, 
             http_async_client = create_sdk_http_client(timeout=CRITERIA_REQUEST_TIMEOUT_SECONDS)
             client_kwargs["http_client"] = http_async_client
 
-        return AsyncOpenAI(**client_kwargs), model_name, http_async_client
+        return AsyncOpenAI(**client_kwargs), model_name, http_async_client, None
+
+    ai_provider = str(config.get_env_value("AI_PROVIDER", "openai_compatible") or "openai_compatible").strip().lower()
+    if ai_provider == "codex":
+        from src.codex_provider import CodexProvider
+
+        return None, str(config.get_env_value("CODEX_MODEL_NAME", "") or "").strip(), None, CodexProvider()
+    if ai_provider != "openai_compatible":
+        raise RuntimeError("AI_PROVIDER 仅支持 openai_compatible 或 codex。")
 
     if not config.client:
         raise RuntimeError("AI客户端未初始化，无法生成分析标准。请检查 .env 配置。")
 
-    return config.client, str(config.MODEL_NAME() or "").strip(), None
+    return config.client, str(config.MODEL_NAME() or "").strip(), None, None
 
 
 async def generate_criteria(user_description: str, reference_file_path: str, owner_id: Optional[str] = None) -> str:
     """
     使用AI生成新的标准文件内容。
     """
-    client, model_name, temp_http_client = _resolve_criteria_ai_runtime(owner_id)
+    client, model_name, temp_http_client, codex_provider = _resolve_criteria_ai_runtime(owner_id)
 
     logger.info(
         f"正在读取参考文件: {reference_file_path}",
@@ -238,18 +257,24 @@ async def generate_criteria(user_description: str, reference_file_path: str, own
 
     logger.info("正在调用AI生成新的分析标准，请稍候...", extra={"event": "criteria_request"})
     try:
-        criteria_client = client.with_options(
-            timeout=httpx.Timeout(CRITERIA_REQUEST_TIMEOUT_SECONDS),
-            max_retries=0,
-        )
-        response = await criteria_client.chat.completions.create(
-            **config.get_ai_request_params(
-                model=model_name,
-                messages=[{"role": "user", "content": prompt}],
-                temperature=0.5 # Lower temperature for more predictable structure
+        if codex_provider is not None:
+            generated_text = await codex_provider.generate_text_with_timeout(
+                prompt,
+                timeout_seconds=max(codex_provider.timeout_seconds, int(CRITERIA_REQUEST_TIMEOUT_SECONDS)),
             )
-        )
-        generated_text = extract_final_text(response)
+        else:
+            criteria_client = client.with_options(
+                timeout=httpx.Timeout(CRITERIA_REQUEST_TIMEOUT_SECONDS),
+                max_retries=0,
+            )
+            response = await criteria_client.chat.completions.create(
+                **config.get_ai_request_params(
+                    model=model_name,
+                    messages=[{"role": "user", "content": prompt}],
+                    temperature=0.5 # Lower temperature for more predictable structure
+                )
+            )
+            generated_text = extract_final_text(response)
         logger.info("AI已成功生成内容。", extra={"event": "criteria_response"})
 
         cleaned_text = sanitize_generated_criteria(generated_text)

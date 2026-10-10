@@ -51,6 +51,7 @@ DEFAULT_ROLES = {
 # 页面权限配置默认值
 DEFAULT_PAGE_PERMISSIONS = {
     "tasks": ["viewer", "operator", "admin", "super_admin"],
+    "prompt-workflow": ["viewer", "operator", "admin", "super_admin"],
     "accounts": ["operator", "admin", "super_admin"],
     "scheduled": ["operator", "admin", "super_admin"],
     "results": ["viewer", "operator", "admin", "super_admin"],
@@ -74,6 +75,7 @@ PERMISSION_CATEGORIES = {
 # 页面到类别映射（None=登录可访问，未映射=拒绝）
 PAGE_CATEGORY_MAP = {
     "tasks": "tasks",
+    "prompt-workflow": "tasks",
     "scheduled": "tasks",
     "results": "results",
     "logs": "results",
@@ -137,6 +139,11 @@ def _validate_rbac_config(rbac_config: dict) -> dict:
     page_permissions = rbac_config.get("page_permissions")
     if not isinstance(roles, dict) or not isinstance(page_permissions, dict):
         raise ValueError("RBAC 配置缺少 roles 或 page_permissions")
+
+    # 兼容增加工作流页面之前的配置，继承任务页设置并保留其他自定义值。
+    page_permissions = copy.deepcopy(page_permissions)
+    if "prompt-workflow" not in page_permissions and "tasks" in page_permissions:
+        page_permissions["prompt-workflow"] = copy.deepcopy(page_permissions["tasks"])
 
     role_keys = set(DEFAULT_ROLES.keys())
     if set(roles.keys()) != role_keys:

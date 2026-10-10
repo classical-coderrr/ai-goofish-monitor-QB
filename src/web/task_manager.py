@@ -88,6 +88,9 @@ def _normalize_task_dict(task: Dict[str, Any], index: int) -> Dict[str, Any]:
     normalized.setdefault("brand_new", False)
     normalized.setdefault("strict_selected", False)
     normalized.setdefault("resale", False)
+    normalized.setdefault("image_prefilter_enabled", False)
+    normalized.setdefault("image_prefilter_requirement", "图片中清楚展示红色吊牌")
+    normalized.setdefault("ai_recommendation_enabled", True)
     normalized.setdefault("bound_account", None)
     normalized.setdefault("auto_switch_on_risk", False)
     normalized["bayes_profile"] = _normalize_bayes_profile_value(normalized.get("bayes_profile"))
@@ -169,13 +172,13 @@ def _apply_owner_ai_env_overrides(child_env: Dict[str, str], owner_id: Optional[
         storage = get_storage()
         user_api_config = storage.get_default_api_config(owner_id) or {}
         extra_config = user_api_config.get("extra_config") if isinstance(user_api_config.get("extra_config"), dict) else {}
+        ai_provider = str(extra_config.get("AI_PROVIDER") or "openai_compatible").strip().lower()
+        if ai_provider not in {"openai_compatible", "codex"}:
+            raise RuntimeError("当前用户 AI 供应方式无效，请重新保存 AI 配置。")
 
         api_key = str(user_api_config.get("api_key") or "").strip()
         base_url = str(user_api_config.get("api_base_url") or "").strip()
         model_name = str(user_api_config.get("model") or "").strip()
-
-        if not api_key or not base_url or not model_name:
-            raise RuntimeError("当前用户AI配置不完整，无法启动任务。请先配置 API Key、Base URL 和模型名称。")
 
         # 清理同名全局变量，避免子进程误用 .env 值。
         for key in [
@@ -188,8 +191,28 @@ def _apply_owner_ai_env_overrides(child_env: Dict[str, str], owner_id: Optional[
             "AI_MAX_TOKENS_LIMIT",
             "AI_PARAMETER_FALLBACK_ENABLED",
             "AI_REASONING_FALLBACK_ENABLED",
+            "GOOFISH_AI_PROVIDER",
+            "GOOFISH_CODEX_MODEL_NAME",
+            "GOOFISH_OPENAI_API_KEY",
+            "GOOFISH_OPENAI_BASE_URL",
+            "GOOFISH_OPENAI_MODEL_NAME",
         ]:
             child_env.pop(key, None)
+
+        child_env["GOOFISH_AI_PROVIDER"] = ai_provider
+        codex_model_name = str(extra_config.get("CODEX_MODEL_NAME") or "").strip()
+        if codex_model_name:
+            child_env["GOOFISH_CODEX_MODEL_NAME"] = codex_model_name
+
+        if ai_provider == "codex":
+            logger.info(
+                "已为任务子进程选择本机 Codex CLI",
+                extra={"event": "task_owner_codex_provider_applied", "owner_id": owner_id},
+            )
+            return
+
+        if not api_key or not base_url or not model_name:
+            raise RuntimeError("当前用户AI配置不完整，无法启动任务。请先配置 API Key、Base URL 和模型名称。")
 
         child_env["GOOFISH_OPENAI_API_KEY"] = api_key
         child_env["GOOFISH_OPENAI_BASE_URL"] = base_url
@@ -792,6 +815,9 @@ async def generate_task(req: TaskGenerateRequestWithReference, request: Request)
         "account_assurance": bool(req.account_assurance),
         "super_shop": bool(req.super_shop),
         "brand_new": bool(req.brand_new),
+        "image_prefilter_enabled": req.image_prefilter_enabled,
+        "image_prefilter_requirement": req.image_prefilter_requirement,
+        "ai_recommendation_enabled": req.ai_recommendation_enabled,
         "strict_selected": bool(req.strict_selected),
         "resale": bool(req.resale),
     }

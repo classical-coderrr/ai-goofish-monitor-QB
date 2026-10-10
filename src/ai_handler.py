@@ -29,8 +29,10 @@ from src.config import (
     AI_PARAMETER_FALLBACK_ENABLED,
     AI_REASONING_FALLBACK_ENABLED,
     AI_MAX_TOKENS_PARAM_NAME,
+    get_env_value,
     client,
 )
+from src.codex_provider import CodexProvider, CodexProviderError
 from src.utils import retry_on_failure
 from src.ai_parameter_fallback import unsupported_optional_parameter
 
@@ -548,8 +550,24 @@ async def get_ai_analysis(
 ):
     """将完整的商品JSON数据和所有图片发送给 AI 进行分析（异步）。"""
     global ai_call_failure_count
-    
-    if not client:
+
+    ai_provider = str(
+        get_env_value("GOOFISH_AI_PROVIDER", get_env_value("AI_PROVIDER", "openai_compatible"))
+        or "openai_compatible"
+    ).strip().lower()
+    if ai_provider not in {"openai_compatible", "codex"}:
+        safe_print(f"   [AI分析] 不支持的 AI_PROVIDER 配置: {ai_provider}")
+        return None
+
+    codex_provider = None
+    if ai_provider == "codex":
+        codex_provider = CodexProvider()
+        try:
+            codex_provider.check_available()
+        except CodexProviderError as error:
+            safe_print(f"   [AI分析] {error}")
+            return None
+    elif not client:
         safe_print("   [AI分析] 错误：AI客户端未初始化，跳过分析。")
         return None
 
@@ -582,10 +600,11 @@ async def get_ai_analysis(
     selected_urls = []
 
     if valid_image_urls:
-        selected_urls = valid_image_urls[:MAX_PRODUCT_IMAGE_COUNT]
+        image_limit = codex_provider.max_images if codex_provider else MAX_PRODUCT_IMAGE_COUNT
+        selected_urls = valid_image_urls[:image_limit]
         payload_info['商品图片列表'] = selected_urls
         safe_print(
-            f"   [AI分析] 商品图片列表已按站点上限裁剪为 {len(selected_urls)} / {MAX_PRODUCT_IMAGE_COUNT}"
+            f"   [AI分析] 商品图片列表已裁剪为 {len(selected_urls)} / {image_limit}"
         )
     else:
         safe_print("   [AI分析] 商品图片列表为空或无有效URL")
@@ -603,11 +622,18 @@ async def get_ai_analysis(
 
     multimodal_instruction = ""
     if has_image_input:
-        multimodal_instruction = (
-            "\n补充说明：商品JSON中的“商品图片列表”字段提供图片URL列表。"
-            "如可访问这些图片，请将其用于成色、瑕疵、真实性与关键细节完整性的视觉评估，"
-            "并在证据或结论中体现图片带来的判断依据；如无法访问图片，也要明确标注证据不足。"
-        )
+        if codex_provider:
+            multimodal_instruction = (
+                "\n补充说明：商品图片将先下载到本地临时文件，再以内联图片输入传入 Codex。"
+                "请分析实际收到的图片，不要尝试访问商品图片URL；如果没有收到可用图片，"
+                "请仅依据文本判断并明确标注视觉证据不足。"
+            )
+        else:
+            multimodal_instruction = (
+                "\n补充说明：商品JSON中的“商品图片列表”字段提供图片URL列表。"
+                "如可访问这些图片，请将其用于成色、瑕疵、真实性与关键细节完整性的视觉评估，"
+                "并在证据或结论中体现图片带来的判断依据；如无法访问图片，也要明确标注证据不足。"
+            )
     elif actual_image_count > 0:
         multimodal_instruction = (
             "\n补充说明：已发现商品图片URL，但当前未开启AI多模态输入，请仅依据文本信息判断，"
@@ -631,13 +657,32 @@ async def get_ai_analysis(
     user_content_list.append({"type": "text", "text": combined_text_prompt})
 
     if ai_vision_enabled and selected_urls:
-        for url in selected_urls:
-            user_content_list.append({"type": "image_url", "image_url": {"url": url}})
-        safe_print(f"   [AI分析] 多模态已启用，已附加 {len(selected_urls)} 张图片")
+        if codex_provider:
+            safe_print(f"   [AI分析] Codex 图片输入已启用，最多下载 {len(selected_urls)} 张图片")
+        else:
+            for url in selected_urls:
+                user_content_list.append({"type": "image_url", "image_url": {"url": url}})
+            safe_print(f"   [AI分析] 多模态已启用，已附加 {len(selected_urls)} 张图片")
     elif ai_vision_enabled and actual_image_count == 0:
         safe_print("   [AI分析] 多模态已启用，但商品图片列表为空")
     elif not ai_vision_enabled:
         safe_print("   [AI分析] 多模态未启用，仅发送文本给模型")
+
+    codex_prepared_images = None
+    if codex_provider:
+        try:
+            codex_prepared_images = await codex_provider.prepare_images(
+                selected_urls if ai_vision_enabled else []
+            )
+            if codex_prepared_images.failed_count:
+                safe_print(
+                    f"   [AI分析] {codex_prepared_images.failed_count} 张图片下载失败，将使用已下载图片继续分析"
+                )
+        except CodexProviderError as error:
+            if codex_prepared_images:
+                codex_prepared_images.cleanup()
+            safe_print(f"   [AI分析] {error}")
+            return None
 
     messages = [{"role": "user", "content": user_content_list}]
 
@@ -669,44 +714,56 @@ async def get_ai_analysis(
     fallback_enabled = AI_PARAMETER_FALLBACK_ENABLED()
     protected_parameter = AI_MAX_TOKENS_PARAM_NAME()
     omitted_parameters = set()  # 每次分析独立；不缓存到共享客户端或用户配置。
+
     for attempt in range(max_retries):
         try:
             # 根据重试次数调整参数
             current_temperature = 0.1 if attempt == 0 else 0.05  # 重试时使用更低的温度
 
-            from src.config import get_ai_request_params
-            
-            # 构建请求参数，根据ENABLE_RESPONSE_FORMAT决定是否使用response_format
-            request_params = {
-                "model": MODEL_NAME(),
-                "messages": messages,
-                "temperature": current_temperature,
-            }
-            
-            # 只有启用response_format时才添加该参数
-            if ENABLE_RESPONSE_FORMAT():
-                request_params["response_format"] = {"type": "json_object"}
-            
-            request_params = get_ai_request_params(**request_params)
-            for parameter in omitted_parameters:
-                request_params.pop(parameter, None)
-            try:
-                response = await client.chat.completions.create(**request_params)
-            except Exception as error:
-                if fallback_enabled and attempt < max_retries - 1:
-                    parameter = unsupported_optional_parameter(
-                        error, request_params, protected_parameter=protected_parameter,
-                    )
-                    if parameter is not None:
-                        omitted_parameters.add(parameter)
-                        safe_print(f"   [AI兼容] 后续已有尝试将省略不支持的参数: {parameter}")
-                # 仍交给原失败计数、阈值及剩余重试预算，不在此额外调用。
-                raise
+            if codex_provider:
+                ai_response_content = await codex_provider.analyze(
+                    combined_text_prompt,
+                    codex_prepared_images,
+                    attempt=attempt + 1,
+                    # criteria_analysis 的允许字段随任务标准变化，无法满足 Codex 严格 JSON Schema 的固定字段约束。
+                    # 保留提示词 JSON 要求，并由下方既有解析与业务校验处理商品分析结果。
+                    structured_output=False,
+                )
+                from_reasoning = False
+            else:
+                from src.config import get_ai_request_params
 
-            # 仅显式开启时读取兼容网关字段；严格业务结构校验先于旧回填和评分。
-            ai_response_content, from_reasoning = extract_analysis_candidate(
-                response, allow_reasoning_content=AI_REASONING_FALLBACK_ENABLED(),
-            )
+                # 构建请求参数，根据ENABLE_RESPONSE_FORMAT决定是否使用response_format
+                request_params = {
+                    "model": MODEL_NAME(),
+                    "messages": messages,
+                    "temperature": current_temperature,
+                }
+
+                # 只有启用response_format时才添加该参数
+                if ENABLE_RESPONSE_FORMAT():
+                    request_params["response_format"] = {"type": "json_object"}
+
+                request_params = get_ai_request_params(**request_params)
+                for parameter in omitted_parameters:
+                    request_params.pop(parameter, None)
+                try:
+                    response = await client.chat.completions.create(**request_params)
+                except Exception as error:
+                    if fallback_enabled and attempt < max_retries - 1:
+                        parameter = unsupported_optional_parameter(
+                            error, request_params, protected_parameter=protected_parameter,
+                        )
+                        if parameter is not None:
+                            omitted_parameters.add(parameter)
+                            safe_print(f"   [AI兼容] 后续已有尝试将省略不支持的参数: {parameter}")
+                    # 仍交给原失败计数、阈值及剩余重试预算，不在此额外调用。
+                    raise
+
+                # 仅显式开启时读取兼容网关字段；严格业务结构校验先于旧回填和评分。
+                ai_response_content, from_reasoning = extract_analysis_candidate(
+                    response, allow_reasoning_content=AI_REASONING_FALLBACK_ENABLED(),
+                )
             if from_reasoning:
                 _parse_strict_reasoning_payload(ai_response_content, require_visual_summary=bool(selected_urls))
 
@@ -726,6 +783,8 @@ async def get_ai_analysis(
                 # 验证响应格式
                 if validate_ai_response_format(parsed_response):
                     safe_print(f"   [AI分析] 第{attempt + 1}次尝试成功，响应格式验证通过")
+                    from src.visual_filters import enforce_reported_vetoes
+                    parsed_response = enforce_reported_vetoes(parsed_response)
                     
                     # 新增: 计算多维度推荐度
                     try:
@@ -743,6 +802,9 @@ async def get_ai_analysis(
                     except Exception as scorer_error:
                         safe_print(f"   [推荐度] 计算推荐度时出错(不影响主流程): {scorer_error}")
                         # 推荐度计算失败不影响主流程，继续返回原始AI分析
+
+                    if codex_prepared_images:
+                        codex_prepared_images.cleanup()
                     
                     return parsed_response
                 else:
@@ -783,6 +845,8 @@ async def get_ai_analysis(
                         parsed_response = json.loads(json_str)
                         if validate_ai_response_format(parsed_response):
                             safe_print(f"   [AI分析] 第{attempt + 1}次尝试清理后成功")
+                            from src.visual_filters import enforce_reported_vetoes
+                            parsed_response = enforce_reported_vetoes(parsed_response)
                             
                             # 新增: 计算多维度推荐度
                             try:
@@ -796,6 +860,9 @@ async def get_ai_analysis(
                                 safe_print(f"   [推荐度] 综合推荐度: {recommendation_result['recommendation_score']}分")
                             except Exception as scorer_error:
                                 safe_print(f"   [推荐度] 计算推荐度时出错: {scorer_error}")
+
+                            if codex_prepared_images:
+                                codex_prepared_images.cleanup()
                             
                             return parsed_response
                         else:
@@ -826,6 +893,10 @@ async def get_ai_analysis(
                     else:
                         raise json.JSONDecodeError("No valid JSON object found", ai_response_content, 0)
 
+        except asyncio.CancelledError:
+            if codex_prepared_images:
+                codex_prepared_images.cleanup()
+            raise
         except Exception as e:
             safe_print(f"   [AI分析] 第{attempt + 1}次尝试AI调用失败: {e}")
             ai_call_failure_count += 1
@@ -833,10 +904,14 @@ async def get_ai_analysis(
             
             if ai_call_failure_count >= AI_CALL_FAILURE_THRESHOLD:
                 safe_print(f"   [AI分析] AI调用失败次数已达到阈值 ({AI_CALL_FAILURE_THRESHOLD})，任务将停止")
+                if codex_prepared_images:
+                    codex_prepared_images.cleanup()
                 raise AICallFailureException(f"AI调用连续失败 {AI_CALL_FAILURE_THRESHOLD} 次，任务需要停止。失败原因: {str(e)}")
             
             if attempt < max_retries - 1:
                 safe_print(f"   [AI分析] 准备第{attempt + 2}次重试...")
                 continue
             else:
+                if codex_prepared_images:
+                    codex_prepared_images.cleanup()
                 raise e
