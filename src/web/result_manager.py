@@ -1,11 +1,15 @@
 import os
 import re
 import json
+import stat
+import tempfile
+from contextlib import asynccontextmanager
 import aiofiles
 from datetime import datetime
 from typing import Dict, Any, List, Optional
 from fastapi import APIRouter, HTTPException, Request
 
+from src.jsonl_result_lock import FileLockTimeout, async_jsonl_result_lock
 from src.web.models import DeleteResultItemRequest, DeleteResultsBatchRequest
 from src.storage import get_storage
 from src.web.auth import get_current_user, is_multi_user_mode
@@ -45,6 +49,19 @@ def _get_owner_id(request: Optional[Request] = None) -> Optional[str]:
 def _safe_task_filename(task_name: str) -> str:
     safe = str(task_name or "").replace(" ", "_").replace("/", "_")
     return f"{safe}_full_data.jsonl"
+
+
+@asynccontextmanager
+async def _locked_result_file(filepath: str):
+    try:
+        async with async_jsonl_result_lock(filepath):
+            yield
+    except FileLockTimeout as exc:
+        logger.warning(
+            "等待本地结果文件锁超时",
+            extra={"event": "jsonl_result_lock_timeout", "result_file": os.path.basename(filepath)},
+        )
+        raise HTTPException(status_code=503, detail="结果文件正在更新，请稍后重试。") from exc
 
 
 def _is_ai_recommended(ai_analysis: dict) -> bool:
@@ -133,22 +150,95 @@ async def _load_records(filepath: str) -> List[Dict[str, Any]]:
 
 
 async def _write_records(filepath: str, records: List[Dict[str, Any]]) -> None:
-    async with aiofiles.open(filepath, "w", encoding="utf-8") as f:
-        for record in records:
-            await f.write(json.dumps(record, ensure_ascii=False) + "\n")
+    """Atomically replace a JSONL snapshot; callers must hold its sidecar lock."""
+    parent = os.path.dirname(os.path.abspath(filepath))
+    original_mode = stat.S_IMODE(os.stat(filepath).st_mode) if os.path.exists(filepath) else None
+    descriptor = None
+    temporary_path = None
+    try:
+        descriptor, temporary_path = tempfile.mkstemp(
+            prefix=f".{os.path.basename(filepath)}.",
+            suffix=".tmp",
+            dir=parent,
+        )
+        os.close(descriptor)
+        descriptor = None
+
+        async with aiofiles.open(temporary_path, "w", encoding="utf-8") as f:
+            for record in records:
+                await f.write(json.dumps(record, ensure_ascii=False) + "\n")
+            await f.flush()
+            os.fsync(f.fileno())
+
+        if original_mode is not None:
+            os.chmod(temporary_path, original_mode)
+        os.replace(temporary_path, filepath)
+        temporary_path = None
+    finally:
+        if descriptor is not None:
+            try:
+                os.close(descriptor)
+            except OSError as exc:
+                logger.warning(
+                    "关闭结果文件临时句柄失败",
+                    extra={"event": "jsonl_result_temp_close_failed", "error_type": type(exc).__name__},
+                )
+        if temporary_path is not None:
+            try:
+                os.remove(temporary_path)
+            except FileNotFoundError:
+                pass
+            except OSError as exc:
+                logger.error(
+                    "清理结果文件临时文件失败",
+                    extra={"event": "jsonl_result_temp_cleanup_failed", "error_type": type(exc).__name__},
+                    exc_info=exc,
+                )
 
 
-async def _delete_records_in_file(filepath: str, filters, item_ids: List[str]) -> int:
-    records = await _load_records(filepath)
-    initial_count = len(records)
-    if item_ids:
-        records = [record for record in records if _extract_item_id(record) not in item_ids]
-    else:
-        records = [record for record in records if not _matches_filters(record, filters)]
-    deleted_count = initial_count - len(records)
-    if deleted_count:
-        await _write_records(filepath, records)
-    return deleted_count
+async def _delete_records_in_file(
+    filepath: str,
+    filters,
+    item_ids: List[str],
+    *,
+    allow_full_deletion: bool = False,
+) -> int:
+    try:
+        async with _locked_result_file(filepath):
+            if not os.path.exists(filepath):
+                return 0
+            records = await _load_records(filepath)
+            initial_count = len(records)
+            if item_ids:
+                records = [record for record in records if _extract_item_id(record) not in item_ids]
+            else:
+                records = [record for record in records if not _matches_filters(record, filters)]
+            deleted_count = initial_count - len(records)
+            if not allow_full_deletion and initial_count and deleted_count == initial_count:
+                raise HTTPException(
+                    status_code=400,
+                    detail="批量操作会删除该文件中的全部记录；为防误删，请使用明确的结果文件删除操作。",
+                )
+            if deleted_count:
+                await _write_records(filepath, records)
+            return deleted_count
+    except OSError as exc:
+        logger.error(
+            "删除本地结果记录失败",
+            extra={"event": "local_jsonl_result_delete_failed", "result_file": os.path.basename(filepath)},
+            exc_info=exc,
+        )
+        raise HTTPException(status_code=500, detail="读写本地结果文件失败。") from exc
+
+
+async def _batch_delete_matches_all_records(filepath: str, filters, item_ids: List[str]) -> bool:
+    async with _locked_result_file(filepath):
+        if not os.path.exists(filepath):
+            return False
+        records = await _load_records(filepath)
+        if item_ids:
+            return bool(records) and all(_extract_item_id(record) in item_ids for record in records)
+        return bool(records) and all(_matches_filters(record, filters) for record in records)
 
 
 def _resolve_task_by_filename(filename: str, tasks: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
@@ -307,11 +397,19 @@ async def delete_result_file(filename: str, request: Request):
 
         deleted_count = 0
         for file in files:
+            filepath = os.path.join(jsonl_dir, file)
             try:
-                os.remove(os.path.join(jsonl_dir, file))
-                deleted_count += 1
-            except Exception as e:
-                logger.warning(f"删除文件失败: {file}, 错误: {e}", extra={"event": "result_file_delete_failed"})
+                async with _locked_result_file(filepath):
+                    if not os.path.exists(filepath):
+                        continue
+                    os.remove(filepath)
+                    deleted_count += 1
+            except OSError as exc:
+                logger.warning(
+                    "删除本地结果文件失败",
+                    extra={"event": "local_jsonl_file_delete_failed", "result_file": file},
+                    exc_info=exc,
+                )
         return {"message": f"已成功删除 {deleted_count} 个结果文件。"}
 
     if not filename.endswith(".jsonl") or "/" in filename or ".." in filename:
@@ -322,10 +420,20 @@ async def delete_result_file(filename: str, request: Request):
         raise HTTPException(status_code=404, detail="结果文件未找到。")
 
     try:
-        os.remove(filepath)
-        return {"message": f"结果文件 '{filename}' 已成功删除。"}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"删除结果文件时出错: {e}")
+        async with _locked_result_file(filepath):
+            if not os.path.exists(filepath):
+                raise HTTPException(status_code=404, detail="结果文件未找到。")
+            os.remove(filepath)
+    except HTTPException:
+        raise
+    except OSError as exc:
+        logger.error(
+            "删除本地结果文件失败",
+            extra={"event": "local_jsonl_file_delete_failed", "result_file": filename},
+            exc_info=exc,
+        )
+        raise HTTPException(status_code=500, detail="删除结果文件失败。") from exc
+    return {"message": f"结果文件 '{filename}' 已成功删除。"}
 
 
 @router.post("/api/results/delete")
@@ -364,10 +472,10 @@ async def delete_result_item(payload: DeleteResultItemRequest, request: Request)
 
         for file in files:
             filepath = os.path.join(jsonl_dir, file)
-            records = await _load_records(filepath)
-            filtered = [record for record in records if _extract_item_id(record) != item_id_to_delete]
-            if len(filtered) < len(records):
-                await _write_records(filepath, filtered)
+            deleted_count = await _delete_records_in_file(
+                filepath, filters=None, item_ids=[item_id_to_delete], allow_full_deletion=True,
+            )
+            if deleted_count:
                 return {"message": "商品记录已成功删除。", "file": file}
         raise HTTPException(status_code=404, detail="商品记录未找到。")
 
@@ -378,12 +486,12 @@ async def delete_result_item(payload: DeleteResultItemRequest, request: Request)
     if not os.path.exists(filepath):
         raise HTTPException(status_code=404, detail="结果文件未找到。")
 
-    records = await _load_records(filepath)
-    filtered = [record for record in records if _extract_item_id(record) != item_id_to_delete]
-    if len(filtered) == len(records):
+    deleted_count = await _delete_records_in_file(
+        filepath, filters=None, item_ids=[item_id_to_delete], allow_full_deletion=True,
+    )
+    if not deleted_count:
         raise HTTPException(status_code=404, detail="商品记录未找到。")
 
-    await _write_records(filepath, filtered)
     return {"message": "商品记录已成功删除。"}
 
 
@@ -454,6 +562,14 @@ async def delete_results_batch(payload: DeleteResultsBatchRequest, request: Requ
     files = [f for f in os.listdir(jsonl_dir) if f.endswith(".jsonl")]
     if not files:
         raise HTTPException(status_code=404, detail="没有结果文件需要删除。")
+
+    for file in files:
+        filepath = os.path.join(jsonl_dir, file)
+        if await _batch_delete_matches_all_records(filepath, filters, item_ids):
+            raise HTTPException(
+                status_code=400,
+                detail=f"批量操作会删除文件“{file}”中的全部记录；为防误删，请使用明确的结果文件删除操作。",
+            )
 
     total_deleted = 0
     touched_files = []

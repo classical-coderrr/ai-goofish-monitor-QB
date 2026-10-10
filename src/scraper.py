@@ -41,14 +41,15 @@ from src.parsers import (
 )
 from src.utils import (
     build_result_dedup_item_id,
+    extract_result_product_item_id,
     format_registration_days,
-    get_link_unique_key,
     random_sleep,
     safe_get,
     save_to_jsonl,
     log_time,
 )
 from src.portable.app_paths import get_portable_runtime_paths, portable_browser_executable
+from src.jsonl_result_lock import FileLockTimeout, async_jsonl_result_lock
 from src.search_requests import (
     advance_search_page,
     build_extra_headers as _build_extra_headers,
@@ -910,8 +911,9 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
     stop_scraping = False
     end_reason = "完成了全部设置商品分析"
     db_dedup_enabled = bool(owner_id) and STORAGE_BACKEND() == "postgres" and DB_DEDUP_ENABLED()
+    checkpoint_to_jsonl = not (bool(owner_id) and STORAGE_BACKEND() == "postgres")
 
-    processed_links = set()
+    processed_item_ids = set()
     jsonl_dir = (
         str(_portable_runtime_paths.data_path("results", "jsonl"))
         if _portable_runtime_paths is not None
@@ -923,16 +925,21 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
     elif os.path.exists(output_filename):
         print(f"LOG: 发现已存在文件 {output_filename}，正在加载历史记录以去重...")
         try:
-            with open(output_filename, 'r', encoding='utf-8') as f:
-                for line in f:
-                    try:
-                        record = json.loads(line)
-                        link = record.get('商品信息', {}).get('商品链接', '')
-                        if link:
-                            processed_links.add(get_link_unique_key(link))
-                    except json.JSONDecodeError:
-                        print(f"   [警告] 文件中有一行无法解析为JSON，已跳过。")
-            print(f"LOG: 加载完成，已记录 {len(processed_links)} 个已处理过的商品。")
+            async with async_jsonl_result_lock(output_filename):
+                if os.path.exists(output_filename):
+                    with open(output_filename, 'r', encoding='utf-8') as f:
+                        for line in f:
+                            try:
+                                record = json.loads(line)
+                                item_id = build_result_dedup_item_id(record)
+                                if item_id:
+                                    processed_item_ids.add(item_id)
+                            except json.JSONDecodeError:
+                                print(f"   [警告] 文件中有一行无法解析为JSON，已跳过。")
+            print(f"LOG: 加载完成，已记录 {len(processed_item_ids)} 个已处理过的商品。")
+        except FileLockTimeout as e:
+            log_time(f"等待历史结果文件锁超时，停止任务以避免遗漏去重记录: {e}", task_name=task_name, level="error")
+            return processed_item_count, recommended_item_count, "RESULT_HISTORY_LOCK_TIMEOUT"
         except IOError as e:
             print(f"   [警告] 读取历史文件时发生错误: {e}")
     else:
@@ -2307,13 +2314,12 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                 basic_items = await _parse_search_results_json(await current_response.json(), f"第 {page_num} 页")
                 if not basic_items: break
 
-                prefilter_cache = {}
                 if visual_settings["image_prefilter_enabled"]:
-                    log_time(f"第 {page_num} 页图片预筛：先采集本页图片，再识别；本阶段不调用AI推荐。", task_name=task_name)
+                    log_time(f"第 {page_num} 页图片预筛：逐件处理；通过的商品先写入去重历史。", task_name=task_name)
 
                     async def is_duplicate_for_prefilter(item):
-                        key = get_link_unique_key(item.get("商品链接", ""))
-                        if key in processed_links:
+                        key = build_result_dedup_item_id({"商品信息": item})
+                        if not key or key in processed_item_ids:
                             return True
                         if use_storage_dedup:
                             item_id = build_result_dedup_item_id({"商品信息": item})
@@ -2357,7 +2363,7 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                                 await random_sleep(2, 4)
                                 await random_sleep(15, 30)
 
-                    async def save_prefilter_entry(entry, candidate=False):
+                    async def save_prefilter_entry(entry, candidate=False, count_created=False):
                         nonlocal processed_item_count
                         item = entry["item"]
                         record = {
@@ -2369,46 +2375,29 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                         }
                         meta = await save_to_jsonl(record, keyword, return_meta=True)
                         if meta.get("saved"):
-                            processed_links.add(get_link_unique_key(item["商品链接"]))
-                            if meta.get("created"):
+                            item_id = build_result_dedup_item_id({"商品信息": item})
+                            if item_id:
+                                processed_item_ids.add(item_id)
+                            if meta.get("created") and count_created:
                                 processed_item_count += 1
                                 save_task_stats(task_name, processed_item_count, recommended_item_count)
+                        return meta
 
                     async def discard_prefilter_entry(entry):
                         nonlocal processed_item_count
                         item = entry["item"]
-                        processed_links.add(get_link_unique_key(item["商品链接"]))
+                        item_id = build_result_dedup_item_id({"商品信息": item})
+                        if item_id:
+                            processed_item_ids.add(item_id)
                         processed_item_count += 1
                         save_task_stats(task_name, processed_item_count, recommended_item_count)
                         log_time(f"图片预筛排除商品 #{item.get('商品ID', '未知')}：{entry['image_prefilter']['evidence']}", task_name=task_name)
 
                     def prefilter_progress(index, total, result):
-                        log_time(f"[图片预筛 {index}/{total}] {result['status']}：{result['evidence']}", task_name=task_name)
-
-                    if debug_limit > 0 and processed_item_count >= debug_limit:
-                        stop_scraping = True
-                        end_reason = f"操作终止-结束原因：已达到调试上限 ({debug_limit})"
-                        break
-                    try:
-                        accepted = await prefilter_page(
-                            basic_items, collect=collect_prefilter_images,
-                            recognize=lambda item: recognize_product_images(item, visual_settings, owner_id=owner_id),
-                            is_duplicate=is_duplicate_for_prefilter, reject=discard_prefilter_entry, progress=prefilter_progress,
-                            limit=max(0, debug_limit - processed_item_count) if debug_limit > 0 else 0,
+                        log_time(
+                            f"[图片预筛 {i}/{total_items_on_page}] {result['status']}：{result['evidence']}",
+                            task_name=task_name,
                         )
-                    except PrefilterRiskControl:
-                        end_reason = "RISK_CONTROL:FAIL_SYS_USER_VALIDATE"
-                        record_risk_control(current_account_name, "FAIL_SYS_USER_VALIDATE", task_name)
-                        await browser.close()
-                        return processed_item_count, recommended_item_count, end_reason
-                    log_time(f"第 {page_num} 页图片预筛结束：{len(accepted)} 件通过，开始后续处理。", task_name=task_name)
-                    if not recommendation_enabled:
-                        for entry in accepted:
-                            await save_prefilter_entry(entry, candidate=True)
-                        basic_items = []
-                    else:
-                        prefilter_cache = {get_link_unique_key(entry["item"]["商品链接"]): entry for entry in accepted}
-                        basic_items = [entry["item"] for entry in accepted]
 
                 total_items_on_page = len(basic_items)
                 for i, item_data in enumerate(basic_items, 1):
@@ -2418,8 +2407,8 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                         end_reason = f"操作终止-结束原因：已达到调试上限 ({debug_limit})"
                         break
 
-                    unique_key = get_link_unique_key(item_data["商品链接"])
-                    if unique_key in processed_links:
+                    unique_key = build_result_dedup_item_id({"商品信息": item_data})
+                    if not unique_key or unique_key in processed_item_ids:
                         log_time(f"[页内进度 {i}/{total_items_on_page}] 商品 '{item_data['商品标题'][:20]}...' 已存在，跳过。", task_name=task_name)
                         continue
 
@@ -2434,7 +2423,7 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                             continue
                         try:
                             if owner_storage.result_exists(dedup_item_id, owner_id=owner_id, task_name=task_name):
-                                processed_links.add(unique_key)
+                                processed_item_ids.add(unique_key)
                                 log_time(
                                     f"[页内进度 {i}/{total_items_on_page}] 商品命中数据库去重，跳过：{item_data['商品标题'][:20]}...",
                                     task_name=task_name,
@@ -2443,11 +2432,66 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                         except Exception as e:
                             log_time(f"数据库预去重检查失败，继续处理详情: {e}", task_name=task_name, level="warning")
 
-                    log_time(f"[页内进度 {i}/{total_items_on_page}] 发现新商品，获取详情: {item_data['商品标题'][:30]}...", task_name=task_name)
-                    # --- 修改: 访问详情页前的等待时间，模拟用户在列表页上看了一会儿 ---
-                    await random_sleep(3, 6) # 原来是 (2, 4)
+                    cached_entry = None
+                    prefilter_checkpoint = None
+                    if visual_settings["image_prefilter_enabled"]:
+                        try:
+                            accepted_entries = await prefilter_page(
+                                [item_data],
+                                collect=collect_prefilter_images,
+                                recognize=lambda item: recognize_product_images(
+                                    item, visual_settings, owner_id=owner_id,
+                                ),
+                                is_duplicate=is_duplicate_for_prefilter,
+                                reject=discard_prefilter_entry,
+                                progress=prefilter_progress,
+                                limit=1,
+                            )
+                        except PrefilterRiskControl:
+                            end_reason = "RISK_CONTROL:FAIL_SYS_USER_VALIDATE"
+                            record_risk_control(current_account_name, "FAIL_SYS_USER_VALIDATE", task_name)
+                            await browser.close()
+                            return processed_item_count, recommended_item_count, end_reason
+                        if not accepted_entries:
+                            continue
+                        cached_entry = accepted_entries[0]
+                        official_item_id = extract_result_product_item_id({"商品信息": item_data})
+                        if not official_item_id:
+                            log_time(
+                                "图片预筛通过，但无法从商品信息或链接提取闲鱼商品ID；为避免写入不可去重记录，跳过该商品。",
+                                task_name=task_name,
+                                level="error",
+                            )
+                            continue
+                        item_data["商品ID"] = official_item_id
+                        cached_entry["item"]["商品ID"] = official_item_id
+                        log_time(
+                            f"[页内进度 {i}/{total_items_on_page}] 商品 #{official_item_id} 图片预筛通过。",
+                            task_name=task_name,
+                        )
+                        if checkpoint_to_jsonl or not recommendation_enabled:
+                            log_time("图片预筛通过，立即逐条写入结果历史。", task_name=task_name)
+                            prefilter_checkpoint = await save_prefilter_entry(
+                                cached_entry,
+                                candidate=not recommendation_enabled,
+                                count_created=not recommendation_enabled,
+                            )
+                            if not prefilter_checkpoint.get("saved"):
+                                log_time("图片预筛通过记录写入失败，跳过后续处理以避免丢失去重记录。", task_name=task_name, level="error")
+                                continue
+                            if not prefilter_checkpoint.get("created"):
+                                if unique_key:
+                                    processed_item_ids.add(unique_key)
+                                log_time("图片预筛通过商品已存在于历史记录，跳过后续处理。", task_name=task_name)
+                                continue
+                        if not recommendation_enabled:
+                            continue
 
-                    cached_entry = prefilter_cache.get(unique_key)
+                    if cached_entry is None:
+                        log_time(f"[页内进度 {i}/{total_items_on_page}] 发现新商品，获取详情: {item_data['商品标题'][:30]}...", task_name=task_name)
+                        # --- 修改: 访问详情页前的等待时间，模拟用户在列表页上看了一会儿 ---
+                        await random_sleep(3, 6) # 原来是 (2, 4)
+
                     detail_page = None
                     try:
                         if cached_entry is None:
@@ -2683,13 +2727,29 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                             if cached_entry is not None and isinstance(final_record.get("ai_analysis"), dict):
                                 final_record["ai_analysis"]["image_prefilter"] = cached_entry["image_prefilter"]
                             final_record["is_recommended"] = should_notify
-                            save_meta = await save_to_jsonl(final_record, keyword, return_meta=True)
+                            checkpoint_is_jsonl = bool(
+                                prefilter_checkpoint
+                                and prefilter_checkpoint.get("backend") == "jsonl"
+                            )
+                            save_meta = await save_to_jsonl(
+                                final_record,
+                                keyword,
+                                return_meta=True,
+                                update_existing=checkpoint_is_jsonl,
+                            )
                             if not save_meta.get("saved"):
                                 log_time("结果保存失败，跳过通知并继续后续流程。", task_name=task_name, level="warning")
                                 continue
 
-                            if not save_meta.get("created"):
-                                processed_links.add(unique_key)
+                            checkpoint_created = bool(
+                                prefilter_checkpoint and prefilter_checkpoint.get("created")
+                            )
+                            if (
+                                not save_meta.get("created")
+                                and not save_meta.get("updated")
+                                and not checkpoint_created
+                            ):
+                                processed_item_ids.add(unique_key)
                                 log_time("结果命中去重（并发或历史数据），本次不通知。", task_name=task_name)
                                 continue
 
@@ -2703,7 +2763,7 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                                     bound_account=bound_account,
                                 )
 
-                            processed_links.add(unique_key)
+                            processed_item_ids.add(unique_key)
                             processed_item_count += 1
                             # 首次入库且满足推荐/跳过AI直推时才增加推荐计数
                             if should_notify:

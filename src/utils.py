@@ -5,6 +5,7 @@ import math
 import os
 import random
 import re
+import tempfile
 from datetime import datetime
 from functools import wraps
 from urllib.parse import quote
@@ -13,6 +14,7 @@ from openai import APIStatusError
 from requests.exceptions import HTTPError
 from src.logging_config import get_logger
 from src.portable.app_paths import get_portable_runtime_paths
+from src.jsonl_result_lock import FileLockTimeout, async_jsonl_result_lock
 
 logger = get_logger(__name__, service="system")
 
@@ -118,17 +120,40 @@ def get_link_unique_key(link: str) -> str:
     return link.split('&', 1)[0]
 
 
-def build_result_dedup_item_id(data_record: dict) -> str:
-    """统一生成结果去重键：优先商品ID，缺失时回退链接哈希。"""
+def extract_result_product_item_id(data_record: dict) -> str:
+    """提取闲鱼商品ID，优先商品字段，其次从商品链接查询参数读取。"""
     product_info = data_record.get("商品信息") if isinstance(data_record, dict) else {}
     if not isinstance(product_info, dict):
         product_info = {}
 
     raw_item_id = product_info.get("商品ID")
     item_id = str(raw_item_id).strip() if raw_item_id is not None else ""
+    if item_id and item_id.casefold().replace(" ", "") not in {
+        "未知", "未知id", "unknown", "unknownid", "n/a", "na", "none", "null",
+    }:
+        return item_id
+
+    raw_link = product_info.get("商品链接")
+    link = str(raw_link).strip() if raw_link is not None else ""
+    if not link:
+        return ""
+
+    url_item_id = re.search(r"(?:[?&])(?:itemId|id)=(\d+)(?:[&#]|$)", link, re.IGNORECASE)
+    if url_item_id:
+        return url_item_id.group(1)
+
+    return ""
+
+
+def build_result_dedup_item_id(data_record: dict) -> str:
+    """统一生成结果去重键：优先商品ID，缺失时回退链接哈希。"""
+    item_id = extract_result_product_item_id(data_record)
     if item_id:
         return item_id
 
+    product_info = data_record.get("商品信息") if isinstance(data_record, dict) else {}
+    if not isinstance(product_info, dict):
+        product_info = {}
     raw_link = product_info.get("商品链接")
     link = str(raw_link).strip() if raw_link is not None else ""
     if not link:
@@ -140,12 +165,97 @@ def build_result_dedup_item_id(data_record: dict) -> str:
     return f"link:{hashlib.sha1(link_key.encode('utf-8')).hexdigest()}"
 
 
-async def save_to_jsonl(data_record: dict, keyword: str, return_meta: bool = False):
+_JSONL_DEDUP_INDEX_CACHE = {}
+
+
+def _jsonl_file_signature(filename: str):
+    try:
+        stat = os.stat(filename)
+    except FileNotFoundError:
+        return None
+    return (stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns, getattr(stat, "st_ino", None))
+
+
+def _load_jsonl_dedup_index(filename: str):
+    signature = _jsonl_file_signature(filename)
+    cache_key = os.path.abspath(filename)
+    cached = _JSONL_DEDUP_INDEX_CACHE.get(cache_key)
+    if cached and cached[0] == signature:
+        return cached[1]
+
+    item_ids = set()
+    try:
+        with open(filename, "r", encoding="utf-8") as source:
+            for line in source:
+                try:
+                    record = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                item_id = build_result_dedup_item_id(record)
+                if item_id:
+                    item_ids.add(item_id)
+    except FileNotFoundError:
+        pass
+
+    _JSONL_DEDUP_INDEX_CACHE[cache_key] = (_jsonl_file_signature(filename), item_ids)
+    return item_ids
+
+
+def _replace_jsonl_record(filename: str, data_record: dict, item_id: str) -> bool:
+    """Replace a saved candidate with its completed record without adding a second row."""
+    directory = os.path.dirname(os.path.abspath(filename))
+    fd, temp_filename = tempfile.mkstemp(prefix=".jsonl-result-", suffix=".tmp", dir=directory)
+    found = False
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as target:
+            try:
+                source = open(filename, "r", encoding="utf-8")
+            except FileNotFoundError:
+                source = None
+
+            if source is not None:
+                with source:
+                    for line in source:
+                        try:
+                            existing = json.loads(line)
+                            existing_id = build_result_dedup_item_id(existing)
+                        except json.JSONDecodeError:
+                            existing_id = ""
+
+                        if existing_id == item_id:
+                            if not found:
+                                target.write(json.dumps(data_record, ensure_ascii=False) + "\n")
+                                found = True
+                            # Also collapse any legacy duplicate rows for this product.
+                            continue
+                        target.write(line if line.endswith("\n") else line + "\n")
+
+            if not found:
+                target.write(json.dumps(data_record, ensure_ascii=False) + "\n")
+            target.flush()
+            os.fsync(target.fileno())
+
+        os.replace(temp_filename, filename)
+    finally:
+        if os.path.exists(temp_filename):
+            os.remove(temp_filename)
+
+    _JSONL_DEDUP_INDEX_CACHE.pop(os.path.abspath(filename), None)
+    return found
+
+
+async def save_to_jsonl(
+    data_record: dict,
+    keyword: str,
+    return_meta: bool = False,
+    update_existing: bool = False,
+):
     """保存完整商品记录，优先走存储层，必要时回退jsonl。"""
     meta = {
         "saved": False,
         "created": False,
         "duplicate": False,
+        "updated": False,
         "backend": "none",
     }
     owner_id = str(os.getenv("GOOFISH_OWNER_ID", "")).strip()
@@ -202,14 +312,37 @@ async def save_to_jsonl(data_record: dict, keyword: str, return_meta: bool = Fal
 
     portable_paths = get_portable_runtime_paths()
     output_dir = str(portable_paths.data_path("results", "jsonl")) if portable_paths is not None else "jsonl"
-    os.makedirs(output_dir, exist_ok=True)
     filename = os.path.join(output_dir, f"{keyword.replace(' ', '_')}_full_data.jsonl")
     try:
-        with open(filename, "a", encoding="utf-8") as f:
-            f.write(json.dumps(data_record, ensure_ascii=False) + "\n")
+        os.makedirs(output_dir, exist_ok=True)
+        async with async_jsonl_result_lock(filename):
+            item_id = build_result_dedup_item_id(data_record)
+            if update_existing and item_id:
+                found_existing = _replace_jsonl_record(filename, data_record, item_id)
+                meta.update({
+                    "saved": True,
+                    "created": not found_existing,
+                    "duplicate": False,
+                    "updated": found_existing,
+                    "backend": "jsonl",
+                })
+                return meta if return_meta else True
+
+            item_ids = _load_jsonl_dedup_index(filename)
+            if item_id and item_id in item_ids:
+                meta.update({"saved": True, "duplicate": True, "backend": "jsonl"})
+                return meta if return_meta else True
+
+            with open(filename, "a", encoding="utf-8") as f:
+                f.write(json.dumps(data_record, ensure_ascii=False) + "\n")
+            if item_id:
+                item_ids.add(item_id)
+            _JSONL_DEDUP_INDEX_CACHE[os.path.abspath(filename)] = (
+                _jsonl_file_signature(filename), item_ids,
+            )
         meta.update({"saved": True, "created": True, "backend": "jsonl"})
         return meta if return_meta else True
-    except IOError as e:
+    except (IOError, FileLockTimeout) as e:
         logger.error(
             f"写入结果文件失败: {e}",
             extra={"event": "result_file_write_failed", "result_file_path": filename},
