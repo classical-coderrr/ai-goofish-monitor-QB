@@ -92,9 +92,15 @@ class PrefilterPageTests(unittest.IsolatedAsyncioTestCase):
         args.update(overrides)
         return await prefilter_page(self.items, **args)
 
-    async def test_collects_30_then_checks_all_30_before_returning_7_candidates(self):
+    async def test_collects_and_checks_each_product_before_the_next(self):
         accepted = await self.run_page()
-        self.assertEqual([kind for kind, _ in self.events[:30]], ["collect"] * 30)
+        expected_events = []
+        for index in range(30):
+            item_id = str(index)
+            expected_events.extend([("collect", item_id), ("recognize", item_id)])
+            if index >= 7:
+                expected_events.append(("reject", item_id))
+        self.assertEqual(self.events, expected_events)
         self.assertEqual(sum(kind == "recognize" for kind, _ in self.events), 30)
         self.assertEqual(sum(kind == "reject" for kind, _ in self.events), 23)
         self.assertEqual(len(accepted), 7)
@@ -269,7 +275,8 @@ class PrefilterScraperCacheTests(unittest.IsolatedAsyncioTestCase):
         source = ROOT / "src/scraper.py"
         tree = ast.parse(source.read_text(encoding="utf-8"))
         branch = next(node for node in ast.walk(tree) if isinstance(node, ast.If)
-                      and ast.unparse(node.test) == "cached_entry is None")
+                      and ast.unparse(node.test) == "cached_entry is None"
+                      and any(isinstance(parent, ast.Try) and node in parent.body for parent in ast.walk(tree)))
         parent = next(node for node in ast.walk(tree) if isinstance(node, ast.Try) and branch in node.body)
         reuse = copy.deepcopy(parent.body[1])
         reuse.body = [reuse.body[0]]  # execute the real cached-detail selection only
