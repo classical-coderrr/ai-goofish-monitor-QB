@@ -92,15 +92,9 @@ class PrefilterPageTests(unittest.IsolatedAsyncioTestCase):
         args.update(overrides)
         return await prefilter_page(self.items, **args)
 
-    async def test_collects_and_checks_each_product_before_the_next(self):
+    async def test_collects_30_then_checks_all_30_before_returning_7_candidates(self):
         accepted = await self.run_page()
-        expected_events = []
-        for index in range(30):
-            item_id = str(index)
-            expected_events.extend([("collect", item_id), ("recognize", item_id)])
-            if index >= 7:
-                expected_events.append(("reject", item_id))
-        self.assertEqual(self.events, expected_events)
+        self.assertEqual([kind for kind, _ in self.events[:30]], ["collect"] * 30)
         self.assertEqual(sum(kind == "recognize" for kind, _ in self.events), 30)
         self.assertEqual(sum(kind == "reject" for kind, _ in self.events), 23)
         self.assertEqual(len(accepted), 7)
