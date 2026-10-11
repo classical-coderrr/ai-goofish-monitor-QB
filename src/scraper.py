@@ -702,7 +702,7 @@ def record_risk_control(account_name: Optional[str], reason: str, task_name: Opt
 
 async def fetch_user_profile(context, user_id: str) -> dict:
     """
-    【新版】访问指定用户的个人主页，按顺序采集其摘要信息、完整的商品列表和完整的评价列表。
+    【新版】访问指定用户的个人主页，按顺序采集其摘要信息、商品列表和最多80条评价。
     """
     print(f"   -> 开始采集用户ID: {user_id} 的完整信息...")
     profile_data = {}
@@ -713,14 +713,21 @@ async def fetch_user_profile(context, user_id: str) -> dict:
 
     item_page_received = asyncio.Event()
     item_response_error = None
+    max_ratings = 80
+    max_idle_rating_scrolls = 2
+    rating_page_timeout = 8
     item_page_timeout = 30
     item_collection_timeout = 300
 
     all_items, all_ratings = [], []
     stop_item_scrolling, stop_rating_scrolling = asyncio.Event(), asyncio.Event()
+    rating_page_received = asyncio.Event()
+    seen_rating_ids = set()
+    rating_stop_reason = None
+    rating_response_error = None
 
     async def handle_response(response: Response):
-        nonlocal item_response_error
+        nonlocal item_response_error, rating_stop_reason, rating_response_error
 
         # 捕获头部摘要API
         if "mtop.idle.web.user.page.head" in response.url and not head_api_future.done():
@@ -750,12 +757,35 @@ async def fetch_user_profile(context, user_id: str) -> dict:
         elif "mtop.idle.web.trade.rate.list" in response.url:
             try:
                 data = await response.json()
-                all_ratings.extend(data.get('data', {}).get('cardList', []))
+                rating_data = data.get('data', {})
+                for card in rating_data.get('cardList', []):
+                    if len(all_ratings) >= max_ratings:
+                        break
+
+                    card_data = card.get('cardData', {}) if isinstance(card, dict) else {}
+                    rate_id = card_data.get('rateId') if isinstance(card_data, dict) else None
+                    if rate_id is not None:
+                        rate_key = str(rate_id)
+                        if rate_key in seen_rating_ids:
+                            continue
+                        seen_rating_ids.add(rate_key)
+                    all_ratings.append(card)
+
                 print(f"      [API捕获] 评价列表... 当前已捕获 {len(all_ratings)} 条")
-                if not data.get('data', {}).get('nextPage', True):
+                if len(all_ratings) >= max_ratings:
+                    rating_stop_reason = "limit_reached"
+                    print(f"      [采集限制] 评价已达到 {max_ratings} 条上限，停止追踪后续评价。")
                     stop_rating_scrolling.set()
+                elif not rating_data.get('nextPage', True):
+                    rating_stop_reason = "no_next_page"
+                    stop_rating_scrolling.set()
+                rating_page_received.set()
             except Exception as e:
+                rating_response_error = type(e).__name__
+                rating_stop_reason = "response_error"
+                print(f"      [API错误] 评价列表响应解析失败（{rating_response_error}）。")
                 stop_rating_scrolling.set()
+                rating_page_received.set()
 
     page.on("response", handle_response)
 
@@ -834,13 +864,52 @@ async def fetch_user_profile(context, user_id: str) -> dict:
             await rating_tab_locator.click()
             await random_sleep(3, 5) # 等待第一页评价API完成
 
+            idle_rating_scrolls = 0
             while not stop_rating_scrolling.is_set():
+                rating_page_received.clear()
+                ratings_before_scroll = len(all_ratings)
                 await page.evaluate('window.scrollTo(0, document.body.scrollHeight)')
                 try:
-                    await asyncio.wait_for(stop_rating_scrolling.wait(), timeout=8)
+                    await asyncio.wait_for(rating_page_received.wait(), timeout=rating_page_timeout)
                 except asyncio.TimeoutError:
-                    print("      [滚动超时] 评价列表可能已加载完毕。")
+                    idle_rating_scrolls += 1
+                    if idle_rating_scrolls >= max_idle_rating_scrolls:
+                        rating_stop_reason = "idle_timeout"
+                        print(
+                            f"      [评价列表未确认完整] 连续 {idle_rating_scrolls} 次滚动未收到新评价，"
+                            f"当前已采集 {len(all_ratings)} 条。"
+                        )
+                        break
+                    print(
+                        f"      [评价列表等待] 滚动后 {rating_page_timeout} 秒未收到新评价，"
+                        "将再次尝试滚动。"
+                    )
+                    continue
+
+                if rating_response_error:
                     break
+                if stop_rating_scrolling.is_set():
+                    break
+
+                if len(all_ratings) > ratings_before_scroll:
+                    idle_rating_scrolls = 0
+                    await random_sleep(1, 2)  # 等待新一页渲染后再滚动触发下一页
+                else:
+                    idle_rating_scrolls += 1
+                    if idle_rating_scrolls >= max_idle_rating_scrolls:
+                        rating_stop_reason = "no_new_data"
+                        print(
+                            f"      [评价列表未确认完整] 连续 {idle_rating_scrolls} 次响应没有新增评价，"
+                            f"当前已采集 {len(all_ratings)} 条。"
+                        )
+                        break
+
+            if rating_stop_reason == "no_next_page":
+                print(f"      [评价采集完成] 接口已确认没有下一页，共采集 {len(all_ratings)} 条。")
+            elif rating_stop_reason == "limit_reached":
+                print(f"      [评价采集完成] 已达到 {max_ratings} 条上限。")
+            elif rating_stop_reason == "response_error":
+                print(f"      [评价列表未确认完整] 响应解析失败（{rating_response_error}），已采集 {len(all_ratings)} 条。")
 
             profile_data['卖家收到的评价列表'] = await parse_ratings_data(all_ratings)
             reputation_stats = await calculate_reputation_from_ratings(all_ratings)
