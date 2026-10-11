@@ -711,10 +711,17 @@ async def fetch_user_profile(context, user_id: str) -> dict:
     # 为各项异步任务准备Future和数据容器
     head_api_future = asyncio.get_event_loop().create_future()
 
+    item_page_received = asyncio.Event()
+    item_response_error = None
+    item_page_timeout = 30
+    item_collection_timeout = 300
+
     all_items, all_ratings = [], []
     stop_item_scrolling, stop_rating_scrolling = asyncio.Event(), asyncio.Event()
 
     async def handle_response(response: Response):
+        nonlocal item_response_error
+
         # 捕获头部摘要API
         if "mtop.idle.web.user.page.head" in response.url and not head_api_future.done():
             try:
@@ -727,12 +734,17 @@ async def fetch_user_profile(context, user_id: str) -> dict:
         elif "mtop.idle.web.xyh.item.list" in response.url:
             try:
                 data = await response.json()
-                all_items.extend(data.get('data', {}).get('cardList', []))
+                item_data = data.get('data', {})
+                all_items.extend(item_data.get('cardList', []))
                 print(f"      [API捕获] 商品列表... 当前已捕获 {len(all_items)} 件")
-                if not data.get('data', {}).get('nextPage', True):
+                item_page_received.set()
+                if not item_data.get('nextPage', True):
                     stop_item_scrolling.set()
             except Exception as e:
+                item_response_error = type(e).__name__
+                item_page_received.set()
                 stop_item_scrolling.set()
+                print(f"      [API错误] 商品列表响应解析失败（{item_response_error}）。")
 
         # 捕获评价列表API
         elif "mtop.idle.web.trade.rate.list" in response.url:
@@ -755,14 +767,64 @@ async def fetch_user_profile(context, user_id: str) -> dict:
 
         # --- 任务2: 滚动加载所有商品 (默认页面) ---
         print("      [采集阶段] 开始采集该用户的商品列表...")
-        await random_sleep(2, 4) # 等待第一页商品API完成
-        while not stop_item_scrolling.is_set():
+        item_collection_started = asyncio.get_running_loop().time()
+        item_collection_fused = False
+        try:
+            await asyncio.wait_for(item_page_received.wait(), timeout=item_page_timeout)
+        except asyncio.TimeoutError:
+            item_collection_fused = True
+            print(
+                f"      [商品列表熔断] 等待首个商品分页超过 {item_page_timeout} 秒，"
+                "未能确认列表完整。"
+            )
+
+        if item_response_error:
+            print(
+                f"      [商品列表未确认完整] 响应解析失败（{item_response_error}），"
+                f"已采集 {len(all_items)} 件。"
+            )
+
+        while not stop_item_scrolling.is_set() and not item_collection_fused:
+            remaining_time = item_collection_timeout - (
+                asyncio.get_running_loop().time() - item_collection_started
+            )
+            if remaining_time <= 0:
+                print(
+                    f"      [商品列表熔断] 采集超过 {item_collection_timeout} 秒，"
+                    f"已采集 {len(all_items)} 件，列表未确认完整。"
+                )
+                break
+
+            item_page_received.clear()
             await page.evaluate('window.scrollTo(0, document.body.scrollHeight)')
             try:
-                await asyncio.wait_for(stop_item_scrolling.wait(), timeout=8)
+                await asyncio.wait_for(
+                    item_page_received.wait(),
+                    timeout=min(item_page_timeout, remaining_time),
+                )
             except asyncio.TimeoutError:
-                print("      [滚动超时] 商品列表可能已加载完毕。")
+                elapsed_time = asyncio.get_running_loop().time() - item_collection_started
+                if remaining_time <= item_page_timeout or elapsed_time >= item_collection_timeout:
+                    print(
+                        f"      [商品列表熔断] 采集超过 {item_collection_timeout} 秒，"
+                        f"已采集 {len(all_items)} 件，列表未确认完整。"
+                    )
+                else:
+                    print(
+                        f"      [商品列表熔断] 连续 {item_page_timeout} 秒未收到新分页，"
+                        f"已采集 {len(all_items)} 件，列表未确认完整。"
+                    )
                 break
+
+            if item_response_error:
+                print(
+                    f"      [商品列表未确认完整] 响应解析失败（{item_response_error}），"
+                    f"已采集 {len(all_items)} 件。"
+                )
+                break
+
+        if stop_item_scrolling.is_set() and not item_response_error:
+            print(f"      [商品采集完成] 接口已确认没有下一页，共采集 {len(all_items)} 件。")
         profile_data["卖家发布的商品列表"] = await _parse_user_items_data(all_items)
 
         # --- 任务3: 点击并采集所有评价 ---
