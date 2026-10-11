@@ -87,6 +87,7 @@ META_PROMPT_TEMPLATE = """
 6.  必须新增评判维度“用户实际需求与产品描述偏差”，并在 `criteria_analysis` 中给出 PASS/WARNING/FAIL 判定依据与证据要求。
 7.  必须在权重分配表中单独列出“用户实际需求与产品描述偏差”维度，建议权重区间为 22%-30%；当用户存在“必须/只要/不可接受”等硬约束时，该维度权重应提升到 >=25%。
 8.  输出中禁止出现任何占位符文本（如 `{{CRITERIA_SECTION}}`）。
+推荐字段规则：推荐等级必须使用程序支持的 `STRONG_BUY`、`CAUTIOUS_BUY`、`CONDITIONAL_BUY`、`NOT_RECOMMENDED`。前三种等级（包括 `CAUTIOUS_BUY`）的 `is_recommended` 必须为 `true`；仅 `NOT_RECOMMENDED` 时为 `false`。不得生成相反规则或使用 `RECOMMENDED` 作为等级。
 """
 
 
