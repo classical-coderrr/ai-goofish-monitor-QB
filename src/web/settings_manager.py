@@ -395,6 +395,8 @@ def _is_notification_config_complete(config_item: dict) -> bool:
         return False
     channel_type = str(config_item.get("channel_type") or "").strip().lower()
     config_data = config_item.get("config") if isinstance(config_item.get("config"), dict) else {}
+    if channel_type == "wx_bot":
+        return any(str(config_data.get(key) or "").strip() for key in ("url", "bot_url", "wx_bot_url"))
     required_keys = _NOTIFICATION_REQUIRED_CONFIG_KEYS.get(channel_type, [])
     if not required_keys:
         return bool(config_data)
@@ -1051,6 +1053,12 @@ async def start_manual_login(_user: dict = Depends(_require_accounts_access)):
         portable_child_env = portable_worker_environment(child_env)
         if portable_child_env is not None:
             child_env = portable_child_env
+        child_env.pop("GOOFISH_LOGIN_OWNER_ID", None)
+        if STORAGE_BACKEND() == "postgres":
+            owner_id = _user.get("user_id") or _user.get("id")
+            if not owner_id:
+                raise HTTPException(status_code=401, detail="登录状态已失效，请重新登录")
+            child_env["GOOFISH_LOGIN_OWNER_ID"] = str(owner_id)
 
         process = await asyncio.create_subprocess_exec(
             *command,
@@ -1072,6 +1080,8 @@ async def start_manual_login(_user: dict = Depends(_require_accounts_access)):
             register_portable_background_task(cleanup_task)
 
         return {"message": "自动登录程序已成功启动，请在服务器上查看浏览器窗口并完成登录。"}
+    except HTTPException:
+        raise
     except Exception as e:
         web_main.login_process = None
         raise HTTPException(status_code=500, detail=f"启动自动登录程序时出错: {str(e)}")
@@ -1612,6 +1622,16 @@ def _migrate_env_ai_proxy_settings_to_user(user_id: str) -> dict:
         else:
             migrated_extra_config[key] = get_env_value(key, "")
 
+    ai_provider = str(get_env_value("AI_PROVIDER", "openai_compatible") or "openai_compatible").strip().lower()
+    migrated_extra_config["AI_PROVIDER"] = ai_provider if ai_provider in _AI_PROVIDERS else "openai_compatible"
+    migrated_extra_config["CODEX_MODEL_NAME"] = str(get_env_value("CODEX_MODEL_NAME", "") or "").strip()
+    migrated_extra_config["AI_PARAMETER_FALLBACK_ENABLED"] = get_bool_env_value(
+        "AI_PARAMETER_FALLBACK_ENABLED", False
+    )
+    migrated_extra_config["AI_REASONING_FALLBACK_ENABLED"] = get_bool_env_value(
+        "AI_REASONING_FALLBACK_ENABLED", False
+    )
+
     tokens_param_name = str(get_env_value("AI_MAX_TOKENS_PARAM_NAME", "") or "").strip()
     tokens_limit_raw = str(get_env_value("AI_MAX_TOKENS_LIMIT", "") or "").strip()
     if tokens_param_name:
@@ -1646,6 +1666,7 @@ def _migrate_env_ai_proxy_settings_to_user(user_id: str) -> dict:
 
     saved = storage.save_user_api_config(normalized_user_id, payload)
     latest_config = storage.get_default_api_config(normalized_user_id) or saved
+    invalidate_ai_health_snapshot({"user_id": normalized_user_id})
     ai_settings = _build_ai_settings_from_user_api_config(latest_config)
     proxy_settings = _build_proxy_settings_from_extra_config(
         latest_config.get("extra_config") if isinstance(latest_config.get("extra_config"), dict) else {}
@@ -1663,11 +1684,103 @@ def _migrate_env_ai_proxy_settings_to_user(user_id: str) -> dict:
     )
 
     return {
-        "message": "已将全局AI与代理设置迁移到当前用户配置。",
+        "message": "已将全局 AI、Codex CLI 选择与代理设置迁移到当前用户配置。",
         "user_id": normalized_user_id,
         "config_id": latest_config.get("id"),
         "ai_settings": ai_settings,
         "proxy_settings": proxy_settings,
+    }
+
+
+def _migrate_env_enterprise_wechat_settings_to_user(user_id: str) -> dict:
+    """将 .env 中已配置的企业微信通知渠道导入当前用户的 PostgreSQL 私有配置。"""
+    if STORAGE_BACKEND() != "postgres":
+        raise RuntimeError("当前不是 PostgreSQL 多用户模式，无法迁移用户私有通知配置。")
+    normalized_user_id = str(user_id or "").strip()
+    if not normalized_user_id:
+        raise ValueError("缺少用户标识，无法迁移企业微信通知配置。")
+
+    storage = get_storage()
+    existing_configs = storage.get_user_notification_configs(normalized_user_id)
+    existing_channels = {
+        str(item.get("channel_type") or "").strip().lower()
+        for item in existing_configs
+        if isinstance(item, dict)
+    }
+    pcurl_to_mobile = get_bool_env_value("PCURL_TO_MOBILE", True)
+    notify_after_task_complete = get_bool_env_value("NOTIFY_AFTER_TASK_COMPLETE", True)
+    channel_specs = [
+        {
+            "channel_type": "wx_bot",
+            "name": "企业微信机器人",
+            "is_enabled": get_bool_env_value("WX_BOT_ENABLED", False),
+            "config": {"url": str(get_env_value("WX_BOT_URL", "") or "").strip()},
+        },
+        {
+            "channel_type": "wx_app",
+            "name": "企业微信应用通知",
+            "is_enabled": get_bool_env_value("WX_APP_ENABLED", False),
+            "config": {
+                "corp_id": str(get_env_value("WX_CORP_ID", "") or "").strip(),
+                "agent_id": str(get_env_value("WX_AGENT_ID", "") or "").strip(),
+                "secret": str(get_env_value("WX_SECRET", "") or "").strip(),
+                "to_user": str(get_env_value("WX_TO_USER", "@all") or "@all").strip() or "@all",
+            },
+        },
+    ]
+
+    migrated_channels = []
+    skipped_channels = []
+    errors = []
+    for spec in channel_specs:
+        channel_type = spec["channel_type"]
+        config = spec["config"]
+        if not any(str(value or "").strip() for value in config.values()):
+            skipped_channels.append({"channel_type": channel_type, "reason": "本地未配置"})
+            continue
+        if channel_type in existing_channels:
+            skipped_channels.append({"channel_type": channel_type, "reason": "PostgreSQL 中已存在，已保留"})
+            continue
+
+        config["pcurl_to_mobile"] = pcurl_to_mobile
+        config["notify_after_task_complete"] = notify_after_task_complete
+        payload = {
+            "channel_type": channel_type,
+            "name": spec["name"],
+            "config": config,
+            "is_enabled": spec["is_enabled"],
+            "notify_on_recommend": True,
+            "notify_on_complete": notify_after_task_complete,
+        }
+        try:
+            storage.save_user_notification_config(normalized_user_id, payload)
+            migrated_channels.append(channel_type)
+        except Exception as exc:
+            errors.append(channel_type)
+            logger.warning(
+                "企业微信通知配置迁移失败",
+                extra={
+                    "event": "enterprise_wechat_config_migrate_failed",
+                    "user_id": normalized_user_id,
+                    "channel_type": channel_type,
+                    "error_type": type(exc).__name__,
+                },
+                exc_info=exc,
+            )
+
+    migrated_count = len(migrated_channels)
+    skipped_count = len(skipped_channels)
+    error_count = len(errors)
+    return {
+        "success": error_count == 0,
+        "message": f"企业微信通知配置迁移完成：新增 {migrated_count} 项，跳过 {skipped_count} 项，失败 {error_count} 项。",
+        "user_id": normalized_user_id,
+        "migrated_count": migrated_count,
+        "skipped_count": skipped_count,
+        "error_count": error_count,
+        "migrated_channels": migrated_channels,
+        "skipped_channels": skipped_channels,
+        "errors": errors,
     }
 
 
@@ -2315,6 +2428,10 @@ async def run_database_migration(options: dict = None, _user: dict = Depends(_re
             options.get("include_ai_proxy_migration", not dry_run) if options else (not dry_run),
             default=(not dry_run)
         )
+        include_notification_migration = _to_bool_value(
+            options.get("include_notification_migration", not dry_run) if options else (not dry_run),
+            default=(not dry_run)
+        )
         owner_username = options.get("owner_username") if options else None
         owner_password = options.get("owner_password") if options else None
         if not owner_username and options:
@@ -2359,6 +2476,18 @@ async def run_database_migration(options: dict = None, _user: dict = Depends(_re
             "message": "",
             "user_id": "",
         }
+        notification_migration_result = {
+            "enabled": bool(include_notification_migration and (not dry_run)),
+            "success": False,
+            "message": "",
+            "user_id": "",
+            "migrated_count": 0,
+            "skipped_count": 0,
+            "error_count": 0,
+            "migrated_channels": [],
+            "skipped_channels": [],
+            "errors": [],
+        }
         if include_ai_proxy_migration and (not dry_run):
             try:
                 if STORAGE_BACKEND() != "postgres":
@@ -2383,6 +2512,29 @@ async def run_database_migration(options: dict = None, _user: dict = Depends(_re
                     }
                 )
 
+        if include_notification_migration and (not dry_run):
+            try:
+                if STORAGE_BACKEND() != "postgres":
+                    raise RuntimeError("当前未切换到 PostgreSQL 模式，已跳过企业微信通知配置迁移。")
+
+                target_user_id = _resolve_migration_target_user_id(_user, owner_username)
+                if not target_user_id:
+                    raise RuntimeError("未找到可用的目标用户，已跳过企业微信通知配置迁移。")
+
+                notification_result = _migrate_env_enterprise_wechat_settings_to_user(target_user_id)
+                notification_migration_result.update(notification_result)
+                notification_migration_result["enabled"] = True
+            except Exception as notification_error:
+                error_message = str(notification_error)
+                notification_migration_result["message"] = f"企业微信通知配置迁移失败：{error_message}"
+                logger.warning(
+                    "数据库迁移后自动迁移企业微信通知配置失败",
+                    extra={
+                        "event": "database_migration_enterprise_wechat_failed",
+                        "error": error_message,
+                    }
+                )
+
         return {
             "success": True,
             "message": f"{mode_text}完成",
@@ -2394,6 +2546,7 @@ async def run_database_migration(options: dict = None, _user: dict = Depends(_re
             "mode_switched": mode_switched,
             "mode_switch_message": mode_switch_message,
             "ai_proxy_migration": ai_proxy_migration_result,
+            "notification_migration": notification_migration_result,
         }
     except HTTPException:
         raise

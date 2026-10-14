@@ -1,6 +1,7 @@
 """隔离浏览器和账号文件，验证自动登录的异常恢复及关闭顺序。"""
 
 import ast
+import json
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -110,6 +111,59 @@ class LoginFlowTests(unittest.IsolatedAsyncioTestCase):
         await self._assert_saved_then_held()
         self.assertEqual(self.logger.warning.call_args.kwargs["extra"]["event"],
                          "login_browser_hold_interrupted")
+
+
+class LoginAccountPersistenceTests(unittest.TestCase):
+    def setUp(self):
+        source = Path(__file__).resolve().parents[1] / "login.py"
+        tree = ast.parse(source.read_text(encoding="utf-8"))
+        function = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
+                        and node.name == "_save_account_file")
+        self.storage = Mock()
+        self.storage.get_user_platform_accounts.return_value = []
+        self.storage.save_user_platform_account.return_value = {"id": "account-id"}
+        self.owner_id = "user-id"
+        self.ensure_state_dir = Mock()
+        namespace = {
+            "STORAGE_BACKEND": lambda: "postgres",
+            "os": SimpleNamespace(getenv=lambda key, default="": self.owner_id),
+            "get_storage": lambda: self.storage,
+            "json": json,
+            "ensure_state_dir": self.ensure_state_dir,
+        }
+        exec(compile(ast.Module(body=[function], type_ignores=[]), str(source), "exec"), namespace)
+        self.save_account = namespace["_save_account_file"]
+
+    def test_postgres_login_saves_scoped_storage_input_for_owner(self):
+        destination = self.save_account({
+            "display_name": "自动获取账号",
+            "cookies": [{"name": "cookie2", "value": "fixture"}],
+            "env": {"language": "zh-CN"},
+            "headers": {},
+            "page": {},
+            "storage": {},
+        })
+        self.assertEqual(destination, "数据库账号 account-id")
+        self.ensure_state_dir.assert_not_called()
+        self.storage.get_user_platform_accounts.assert_called_once_with("user-id")
+        owner_id, payload = self.storage.save_user_platform_account.call_args.args
+        self.assertEqual(owner_id, "user-id")
+        self.assertTrue(payload["is_active"])
+        self.assertEqual(payload["display_name"], "自动获取账号")
+        self.assertEqual(json.loads(payload["cookies"])["cookies"][0]["value"], "fixture")
+
+    def test_postgres_login_preserves_existing_active_account(self):
+        self.storage.get_user_platform_accounts.return_value = [{"id": "existing"}]
+        self.save_account({"cookies": []})
+        payload = self.storage.save_user_platform_account.call_args.args[1]
+        self.assertFalse(payload["is_active"])
+
+    def test_postgres_login_without_owner_does_not_write(self):
+        self.owner_id = ""
+        with self.assertRaisesRegex(RuntimeError, "缺少自动登录账号所属用户"):
+            self.save_account({"cookies": []})
+        self.ensure_state_dir.assert_not_called()
+        self.storage.save_user_platform_account.assert_not_called()
 
 
 if __name__ == "__main__":

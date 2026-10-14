@@ -1683,7 +1683,7 @@ function renderDatabaseSettings(settings) {
                     border-top: 1px dashed var(--border-color, #e8e8e8);
                 ">
                     <p class="form-hint" style="margin: 0; font-style: normal;">
-                        执行“正式迁移”时会自动将全局 .env 中的 AI 模型与代理参数迁移到当前登录用户私有配置。
+                        执行“正式迁移”时会将 .env 中的 AI 提供商（含本机 Codex CLI 选择）、模型与代理参数，以及企业微信机器人/应用通知配置迁移到当前登录用户的 PostgreSQL 私有配置。已有同渠道通知配置会保留；通知凭据由数据库加密保存。Codex CLI 程序和登录身份仍由运行服务提供。
                     </p>
                 </div>
 
@@ -2094,6 +2094,9 @@ function initializeDatabaseSettingsEvents() {
                 const aiProxyMigration = result.ai_proxy_migration && typeof result.ai_proxy_migration === 'object'
                     ? result.ai_proxy_migration
                     : null;
+                const notificationMigration = result.notification_migration && typeof result.notification_migration === 'object'
+                    ? result.notification_migration
+                    : null;
                 let html = `<div style="background: var(--bg-secondary); padding: 12px; border-radius: 8px; margin-top: 8px;">
                     <p style="color: #52c41a; margin-bottom: 8px;"><strong>✅ ${modeText}完成</strong></p>`;
 
@@ -2116,6 +2119,15 @@ function initializeDatabaseSettingsEvents() {
                     const aiProxyIcon = aiProxySuccess ? '✅' : '⚠️';
                     const aiProxyMessage = escapeHtml(aiProxyMigration.message || (aiProxySuccess ? 'AI/代理配置迁移成功。' : 'AI/代理配置迁移未完成。'));
                     html += `<p style="margin: 8px 0 0; color: ${aiProxyColor};">${aiProxyIcon} ${aiProxyMessage}</p>`;
+                }
+                if (!dryRun && notificationMigration && notificationMigration.enabled) {
+                    const notificationSuccess = Boolean(notificationMigration.success);
+                    const notificationColor = notificationSuccess ? '#52c41a' : '#faad14';
+                    const notificationIcon = notificationSuccess ? '✅' : '⚠️';
+                    const notificationMessage = escapeHtml(
+                        notificationMigration.message || (notificationSuccess ? '企业微信通知配置迁移成功。' : '企业微信通知配置迁移未完成。')
+                    );
+                    html += `<p style="margin: 8px 0 0; color: ${notificationColor};">${notificationIcon} ${notificationMessage}</p>`;
                 }
                 html += '</div>';
                 migrationResultDiv.innerHTML = html;
