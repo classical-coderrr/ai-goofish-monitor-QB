@@ -81,17 +81,18 @@ async function initializeAccountsView() {
                     const response = await fetch(`/api/accounts/${name}/test`, { method: 'POST' });
                     const result = await response.json();
 
-                    if (response.ok && result.valid) {
-                        if (statusCell) {
-                            statusCell.innerHTML = '<span class="status-badge status-ok" style="background:#52c41a;">有效</span>';
-                        }
+                    if (!response.ok) {
+                        const errorMessage = result?.detail || result?.message || '未知错误';
+                        console.error(`测试账号 '${name}' 失败: ${errorMessage}`);
+                        if (statusCell) statusCell.innerHTML = renderAccountCookieStatus('failed');
+                        Notification.error(`测试账号 '${name}' 失败: ${errorMessage}`);
+                    } else if (result.valid) {
+                        if (statusCell) statusCell.innerHTML = renderAccountCookieStatus('valid');
                         Notification.success(`✓ ${result.message}`);
                     } else {
-                        if (statusCell) {
-                            statusCell.innerHTML = '<span class="status-badge status-error" style="background:#ff4d4f;">已过期</span>';
-                        }
-
-                        if (response.ok) {
+                        const status = result.status === 'expired' ? 'expired' : 'unknown';
+                        if (statusCell) statusCell.innerHTML = renderAccountCookieStatus(status);
+                        if (status === 'expired') {
                             const displayName = btn.dataset.displayName || name;
                             const rawMessage = result?.message || 'Cookie已失效';
                             const prefix = `账号 '${name}' `;
@@ -105,14 +106,14 @@ async function initializeAccountsView() {
                                 }
                             }
                         } else {
-                            const errorMessage = result?.detail || result?.message || '未知错误';
-                            Notification.error(`测试账号 '${name}' 失败: ${errorMessage}`);
+                            Notification.info(result?.message || '登录Cookie状态无法确定，请检查账号登录状态');
                         }
                     }
                 } catch (error) {
                     if (statusCell) {
-                        statusCell.innerHTML = '<span class="status-badge" style="background:#999;">检测失败</span>';
+                        statusCell.innerHTML = renderAccountCookieStatus('failed');
                     }
+                    console.error(`测试账号 '${name}' 失败:`, error);
                     Notification.error(`测试账号 '${name}' 失败: ${error.message}`);
                 } finally {
                     btn.disabled = false;
@@ -381,14 +382,11 @@ async function initializeAccountsView() {
 
                 // 更新状态列显示
                 const statusCell = container?.querySelector(`.cookie-status-cell[data-name="${account.name}"]`);
-                if (statusCell) {
-                    if (response.ok && result.valid) {
-                        statusCell.innerHTML = '<span class="status-badge status-ok" style="background:#52c41a;">有效</span>';
-                    } else {
-                        statusCell.innerHTML = '<span class="status-badge status-error" style="background:#ff4d4f;">已过期</span>';
-                    }
-                }
+                if (!response.ok) throw new Error(result?.detail || result?.message || `HTTP ${response.status}`);
+                if (statusCell) statusCell.innerHTML = renderAccountCookieStatus(result.status || (result.valid ? 'valid' : 'unknown'));
             } catch (error) {
+                const statusCell = container?.querySelector(`.cookie-status-cell[data-name="${account.name}"]`);
+                if (statusCell) statusCell.innerHTML = renderAccountCookieStatus('failed');
                 console.error(`检测账号 ${account.name} Cookie状态失败:`, error);
             }
         }
@@ -408,6 +406,14 @@ async function initializeAccountsView() {
 
     // 设置模态框事件监听
     setupAccountModals(refreshAccounts);
+}
+
+function renderAccountCookieStatus(status) {
+    if (status === 'valid') return '<span class="status-badge status-ok" style="background:#52c41a;">有效</span>';
+    if (status === 'expired') return '<span class="status-badge status-error" style="background:#ff4d4f;">已过期</span>';
+    if (status === 'checking') return '<span class="status-badge" style="background:#faad14;">检测中</span>';
+    if (status === 'failed') return '<span class="status-badge" style="background:#999;">检测失败</span>';
+    return '<span class="status-badge" style="background:#999;">无法判断</span>';
 }
 
 // 账号颜色生成 - 基于账号名生成固定颜色
@@ -473,16 +479,7 @@ function renderAccountsTable(accounts) {
         const riskClass = account.risk_control_count > 0 ? 'risk-warning' : '';
 
         // 状态显示
-        let statusHtml;
-        if (account.cookie_status === 'valid') {
-            statusHtml = '<span class="status-badge status-ok" style="background:#52c41a;">有效</span>';
-        } else if (account.cookie_status === 'expired') {
-            statusHtml = '<span class="status-badge status-error" style="background:#ff4d4f;">已过期</span>';
-        } else if (account.cookie_status === 'checking') {
-            statusHtml = '<span class="status-badge" style="background:#faad14;">检测中</span>';
-        } else {
-            statusHtml = '<span class="status-badge" style="background:#999;">未检测</span>';
-        }
+        const statusHtml = renderAccountCookieStatus(account.cookie_status);
         const labelHtml = renderAccountLabel(account.display_name, account.name, '');
         const riskValueHtml = account.risk_control_count > 0
             ? `<span class="risk-pill risk-pill--warn">${account.risk_control_count}</span>`
