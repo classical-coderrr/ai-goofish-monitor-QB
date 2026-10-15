@@ -10,7 +10,7 @@ from typing import Dict, Any, List, Optional
 from fastapi import APIRouter, HTTPException, Request
 
 from src.jsonl_result_lock import FileLockTimeout, async_jsonl_result_lock
-from src.web.models import DeleteResultItemRequest, DeleteResultsBatchRequest
+from src.web.models import DeleteResultItemRequest, DeleteResultsBatchRequest, ReprocessResultsRequest
 from src.storage import get_storage
 from src.web.auth import get_current_user, is_multi_user_mode
 from src.logging_config import get_logger
@@ -394,13 +394,41 @@ async def list_result_files(request: Request):
         storage = get_storage()
         tasks = storage.get_tasks(owner_id=owner_id)
         files = [_safe_task_filename(task.get("task_name")) for task in tasks]
-        return {"files": files}
+        availability = getattr(storage, "processed_history_available", None)
+        return {"files": files, "dedup_history_supported": bool(callable(availability) and availability())}
 
     jsonl_dir = "jsonl"
     if not os.path.isdir(jsonl_dir):
         return {"files": []}
     files = [f for f in os.listdir(jsonl_dir) if f.endswith(".jsonl")]
     return {"files": files}
+
+
+@router.post("/api/results/dedup/reprocess")
+async def request_result_reprocess(payload: ReprocessResultsRequest, request: Request):
+    """允许用户明确选择重新处理单件商品或整个去重历史。"""
+    owner_id = _get_owner_id(request)
+    if not owner_id:
+        raise HTTPException(status_code=403, detail="仅多用户数据库模式支持重置去重历史。")
+    storage = get_storage()
+    requester = getattr(storage, "request_result_reprocess", None)
+    if not callable(requester):
+        raise HTTPException(status_code=503, detail="当前存储不支持重置去重历史。")
+    item_ids = payload.item_ids
+    if payload.reset_all == bool(item_ids):
+        raise HTTPException(status_code=400, detail="请选择商品，或明确重置全部去重历史。")
+    if item_ids is not None:
+        if len(item_ids) > 1000 or any(
+            not isinstance(item_id, str) or not re.fullmatch(r"[0-9]{1,30}|(?:link|legacy):[0-9a-f]{40}", item_id)
+            for item_id in item_ids
+        ):
+            raise HTTPException(status_code=400, detail="商品 ID 无效或数量过多。")
+    try:
+        count = requester(owner_id, None if payload.reset_all else item_ids)
+    except Exception as exc:
+        logger.error("重置商品去重历史失败", extra={"event": "dedup_reprocess_request_failed"}, exc_info=exc)
+        raise HTTPException(status_code=503, detail="去重历史暂时不可用，请稍后重试。") from None
+    return {"count": count, "message": f"已允许 {count} 件商品在下次检索时重新处理；旧结果会保留至重新处理完成。"}
 
 
 @router.delete("/api/results/files/{filename}")

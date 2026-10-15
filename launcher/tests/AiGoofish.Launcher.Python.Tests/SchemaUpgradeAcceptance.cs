@@ -23,8 +23,8 @@ internal static class SchemaUpgradeAcceptance
         try
         {
             var newBundle = await PortableBundleDescriptor.LoadAndVerifyAsync(Path.GetFullPath(newBundlePath));
-            if (newBundle.SchemaMaximum != 2)
-                throw new InvalidOperationException("Fixture requires a v2 target bundle.");
+            if (newBundle.SchemaMaximum != 3)
+                throw new InvalidOperationException("Fixture requires a v3 target bundle.");
             var targetBundleRoot = Path.Combine(fixture, "target-bundle");
             Directory.CreateDirectory(targetBundleRoot);
             var targetBundle = newBundle with { BundleRoot = targetBundleRoot };
@@ -67,6 +67,17 @@ internal static class SchemaUpgradeAcceptance
             started = await target.StartAsync();
             if (!started.Succeeded || target.CurrentSchemaVersion != 2)
                 throw new InvalidOperationException("Migrated v2 target did not become Ready.");
+            stage = "v2-to-v3-upgrade";
+            var v3Archive = Path.Combine(fixture, "v2-upgrade-safety.gfbk");
+            var v3Result = await target.UpgradeSchemaWithBackupAndStopAsync(v3Archive, passphrase);
+            if (v3Result.SchemaVersion != 3 || v3Result.Status != "applied" ||
+                v3Result.Backup.Sha256 != Hash(v3Archive) ||
+                target.Coordinator.Snapshot.State is not LauncherState.Stopped)
+                throw new InvalidOperationException("Launcher did not complete v3 backup and migration.");
+            stage = "v3-restart";
+            started = await target.StartAsync();
+            if (!started.Succeeded || target.CurrentSchemaVersion != 3)
+                throw new InvalidOperationException("Migrated v3 target did not become Ready.");
             await target.Coordinator.StopAsync(CancellationToken.None);
             await target.DisposeAsync();
             target = null;

@@ -86,7 +86,7 @@ def _manifest(root: Path, archive_files: tuple[str, ...], metadata: dict) -> dic
             expected.add("files/" + name)
         counts = database["table_counts"]
         version = value["schema_version"]
-        if type(version) is not int or version not in (1, 2):
+        if type(version) is not int or version not in (1, 2, 3):
             raise ValueError
         tables = expected_tables(version)
         if (value["format_version"] != 1 or value["kind"] != "business-backup"
@@ -140,7 +140,10 @@ def _tool_environment(parameters: dict, work: Path, database: str) -> dict[str, 
 def _inspect_dump_toc(executable: Path, dump: Path, work: Path, *, schema_version: int = 1) -> None:
     """Reject objects outside the archive's exact schema version before SQL."""
     tables_expected = expected_tables(schema_version)
+    from src.portable.dedup_ddl import V3_INDEXES
     indexes_expected = V1_INDEXES if schema_version == 1 else V1_INDEXES | V2_INDEXES
+    if schema_version == 3:
+        indexes_expected |= V3_INDEXES
     with tempfile.TemporaryFile(dir=work) as listing, tempfile.TemporaryFile(dir=work) as diagnostics:
         completed = subprocess.run([str(executable), "--list", str(dump)],
             stdin=subprocess.DEVNULL, stdout=listing, stderr=diagnostics,
@@ -315,9 +318,15 @@ def _reconcile(parameters: dict, pgdata: Path, identifier: str, counts: dict[str
             cursor.execute("SELECT version FROM public.app_schema_version LIMIT 2")
             if cursor.fetchall() != [(schema_version,)]:
                 raise BackupArchiveError("restored schema version is incompatible")
-            if schema_version == 2:
-                cursor.execute("SELECT migration_id, checksum FROM public.app_schema_migrations LIMIT 2")
-                if cursor.fetchall() != [(MIGRATION_ID, MIGRATION_CHECKSUM)]:
+            if schema_version >= 2:
+                cursor.execute("SELECT migration_id, checksum FROM public.app_schema_migrations LIMIT 3")
+                migration_rows = cursor.fetchall()
+                if schema_version == 3:
+                    from src.portable.dedup_ddl import MIGRATION_ID as DEDUP_ID, MIGRATION_CHECKSUM as DEDUP_CHECKSUM
+                    expected_rows = [(MIGRATION_ID, MIGRATION_CHECKSUM), (DEDUP_ID, DEDUP_CHECKSUM)]
+                else:
+                    expected_rows = [(MIGRATION_ID, MIGRATION_CHECKSUM)]
+                if sorted(migration_rows) != sorted(expected_rows):
                     raise BackupArchiveError("restored migration audit differs")
             for table, expected in sorted(counts.items()):
                 cursor.execute(sql.SQL("SELECT count(*) FROM public.{}").format(sql.Identifier(table)))
@@ -400,11 +409,16 @@ def restore_business_backup(*, archive_file: Path, passphrase: str, postgres_roo
         from src.portable.schema import _engine_from_environment, ADMIN_DATABASE_ENVIRONMENT_VARIABLE
         engine = _engine_from_environment({ADMIN_DATABASE_ENVIRONMENT_VARIABLE: dsn})
         try:
-            if schema_version == 2:
+            if schema_version >= 2:
                 with engine.begin() as validation:
                     validation.execute(sa_text('SET LOCAL search_path = pg_catalog, "public"'))
-                    if public_schema_fingerprint(validation) != V2_FINGERPRINT:
-                        raise BackupArchiveError("restored schema v2 structure differs")
+                    if schema_version == 3:
+                        from src.portable.schema_catalog import V3_FINGERPRINT
+                        expected_fingerprint = V3_FINGERPRINT
+                    else:
+                        expected_fingerprint = V2_FINGERPRINT
+                    if public_schema_fingerprint(validation) != expected_fingerprint:
+                        raise BackupArchiveError("restored schema structure differs")
             configure_role_grants(engine, DatabaseRoles(parameters["user"], APP_ROLE, PROBE_ROLE))
         finally:
             engine.dispose()

@@ -19,8 +19,11 @@ internal static class PortableSchemaMigrationRunner
         PortableBusinessBackupResult backup,
         Func<CancellationToken, Task> verifyQuiesced,
         CancellationToken cancellationToken,
-        Func<ProcessStartInfo, Process>? processFactory = null)
+        Func<ProcessStartInfo, Process>? processFactory = null,
+        int targetVersion = 2)
     {
+        if (targetVersion is not (2 or 3))
+            throw new ArgumentOutOfRangeException(nameof(targetVersion));
         ArgumentNullException.ThrowIfNull(verifyQuiesced);
         lease.EnsureHeld();
         if (backup.Sha256.Length != 64 ||
@@ -85,6 +88,7 @@ internal static class PortableSchemaMigrationRunner
                 ["probe_role"] = "aigoofish_probe",
                 ["backup_file"] = backup.Destination,
                 ["backup_sha256"] = backup.Sha256,
+                ["target_version"] = targetVersion,
             };
             var bytes = JsonSerializer.SerializeToUtf8Bytes(request);
             request.Clear();
@@ -126,7 +130,7 @@ internal static class PortableSchemaMigrationRunner
                 if (kind.GetString() == "complete" && version is null && checks == 3 &&
                     frame.EnumerateObject().Count() == 5 &&
                     frame.TryGetProperty("schema_version", out var versionElement) &&
-                    versionElement.TryGetInt32(out var actualVersion) && actualVersion == 2 &&
+                    versionElement.TryGetInt32(out var actualVersion) && actualVersion == targetVersion &&
                     frame.TryGetProperty("status", out var statusElement) &&
                     statusElement.GetString() is "applied" or "already_applied" &&
                     frame.TryGetProperty("checks", out var countElement) && countElement.GetInt32() == checks)
@@ -140,7 +144,7 @@ internal static class PortableSchemaMigrationRunner
             process.StandardInput.Close();
             await process.WaitForExitAsync(deadline.Token).ConfigureAwait(false);
             await stderrDrain.ConfigureAwait(false);
-            if (process.ExitCode != 0 || checks != 3 || version != 2 || status is null)
+            if (process.ExitCode != 0 || checks != 3 || version != targetVersion || status is null)
                 throw new InvalidOperationException("升级未通过事务、备份和维护证明核验。");
             return (version.Value, status);
         }

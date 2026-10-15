@@ -18,6 +18,7 @@ class PortableMigrateEntryTests(unittest.TestCase):
             "admin_dsn": "synthetic-private-admin-dsn", "admin_role": "fixture_admin",
             "app_role": "fixture_app", "probe_role": "fixture_probe",
             "backup_file": "X:/synthetic/backup.gfbk", "backup_sha256": "b" * 64,
+            "target_version": 2,
         }
 
     def run_entry(self, request, answers, migration):
@@ -69,6 +70,26 @@ class PortableMigrateEntryTests(unittest.TestCase):
         invalid = {**self.request(), "extra": "unexpected"}
         code, frames, _, _ = self.run_entry(invalid, [], lambda *a, **k: self.fail("must not migrate"))
         self.assertEqual((code, frames), (1, []))
+
+    def test_v3_request_uses_dedup_migration(self):
+        answers = [{"type": "verified", "session": "a" * 64, "counter": n}
+                   for n in (1, 2, 3)]
+
+        def migrate(*args, **kwargs):
+            for _ in range(3):
+                kwargs["verify_maintenance"]()
+            for _ in range(2):
+                kwargs["verify_backup"]()
+            return SimpleNamespace(version=3, status="applied")
+
+        with patch("src.portable.dedup_migration.migrate_dedup_schema", side_effect=migrate):
+            code, frames, _, backup_calls = self.run_entry(
+                {**self.request(), "target_version": 3}, answers,
+                lambda *args, **kwargs: self.fail("v2 migration must not run"),
+            )
+        self.assertEqual(code, 0)
+        self.assertEqual(frames[-1]["schema_version"], 3)
+        self.assertEqual(backup_calls, 2)
 
 
 if __name__ == "__main__":

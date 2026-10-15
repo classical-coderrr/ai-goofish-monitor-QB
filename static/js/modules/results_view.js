@@ -115,6 +115,10 @@ async function initializeResultsView() {
     const checkbox = document.getElementById('recommended-only-checkbox');
     const refreshBtn = document.getElementById('refresh-results-btn');
     const deleteBtn = document.getElementById('delete-results-btn');
+    const reprocessBtn = document.getElementById('reprocess-results-btn');
+    const reprocessItemInput = document.getElementById('reprocess-item-id');
+    const reprocessItemBtn = document.getElementById('reprocess-item-id-btn');
+    const resetHistoryBtn = document.getElementById('reset-dedup-history-btn');
     const feedbackTrustedBtn = document.getElementById('feedback-trusted-btn');
     const feedbackUntrustedBtn = document.getElementById('feedback-untrusted-btn');
     const selectToggleBtn = document.getElementById('toggle-results-selection');
@@ -156,6 +160,27 @@ async function initializeResultsView() {
     };
 
     const fileData = await fetchResultFiles();
+    if (fileData?.dedup_history_supported) {
+        document.getElementById('dedup-history-controls')?.classList.remove('hidden');
+        reprocessBtn?.classList.remove('hidden');
+        reprocessItemBtn?.addEventListener('click', async () => {
+            const itemId = String(reprocessItemInput?.value || '').trim();
+            if (!/^\d{1,30}$/.test(itemId)) {
+                Notification.warning('请输入有效的闲鱼商品 ID。');
+                return;
+            }
+            const confirmed = await Notification.confirm(`确定允许商品 #${itemId} 在下次检索时重新分析吗？旧结果会保留，重新处理不会重复发送推荐通知。`);
+            if (!confirmed.isConfirmed) return;
+            const result = await requestResultReprocess({ item_ids: [itemId] });
+            if (result) Notification.success(result.message);
+        });
+        resetHistoryBtn?.addEventListener('click', async () => {
+            const confirmed = await Notification.confirm('确定允许全部已处理商品在下次检索时重新分析吗？旧结果会保留，重新处理不会重复发送推荐通知。');
+            if (!confirmed.isConfirmed) return;
+            const result = await requestResultReprocess({ reset_all: true });
+            if (result) Notification.success(result.message);
+        });
+    }
     if (fileData && fileData.files && fileData.files.length > 0) {
         const lastSelectedFile = localStorage.getItem('lastSelectedResultFile');
 
@@ -242,6 +267,7 @@ async function initializeResultsView() {
             updateDeleteButtonState();
             if (feedbackTrustedBtn) feedbackTrustedBtn.disabled = checkedBoxes.length === 0;
             if (feedbackUntrustedBtn) feedbackUntrustedBtn.disabled = checkedBoxes.length === 0;
+            if (reprocessBtn) reprocessBtn.disabled = checkedBoxes.length === 0;
             // 更新选中计数徽章
             const badge = document.getElementById('selection-count-badge');
             if (badge) {
@@ -272,6 +298,18 @@ async function initializeResultsView() {
             });
             updateSelectionControls();
         });
+
+        if (fileData.dedup_history_supported && reprocessBtn) {
+            reprocessBtn.addEventListener('click', async () => {
+                const itemIds = Array.from(document.querySelectorAll('.result-select-checkbox:checked'))
+                    .map(checkbox => checkbox.dataset.itemId).filter(Boolean);
+                if (!itemIds.length) return;
+                const confirmed = await Notification.confirm(`确定允许选中的 ${itemIds.length} 件商品在下次检索时重新分析吗？旧结果会保留，重新处理不会重复发送推荐通知。`);
+                if (!confirmed.isConfirmed) return;
+                const result = await requestResultReprocess({ item_ids: itemIds });
+                if (result) Notification.success(result.message);
+            });
+        }
 
         // 删除按钮功能
         deleteBtn.addEventListener('click', async () => {

@@ -248,7 +248,8 @@ def _assert_scram_hba(data_root: Path) -> None:
 
 def _read_owned_postmaster_identity(state: SmokeState) -> PostmasterIdentity:
     try:
-        lines = (state.data_root / "postmaster.pid").read_text(encoding="utf-8").splitlines()
+        raw_lines = (state.data_root / "postmaster.pid").read_bytes().splitlines()
+        lines = [line.decode("mbcs" if os.name == "nt" else "utf-8") for line in raw_lines]
         identity = PostmasterIdentity(
             pid=int(lines[0]),
             data_root=Path(lines[1]).resolve(strict=True),
@@ -614,7 +615,7 @@ def _cleanup_owned_root(root: Path, parent: Path) -> bool:
         _assert_repository_path_without_reparse(root)
         resolved_root = root.resolve(strict=True)
         resolved_parent = parent.resolve(strict=True)
-        if resolved_root.parent != resolved_parent or not resolved_root.name.startswith("集成 冒烟-"):
+        if resolved_root.parent != resolved_parent or not resolved_root.name.startswith(("集成 冒烟-", "schema-dedup-")):
             raise SmokeFailure("refusing to clean an unexpected smoke-test path")
         if _has_reparse_point(resolved_root):
             raise SmokeFailure("refusing to clean a smoke-test tree containing reparse points")

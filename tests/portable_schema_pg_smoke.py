@@ -455,7 +455,8 @@ def _run_schema_cases(
 
 def _check_v2_ddl_case(*, port: int, admin: str, password: str, app: str, probe: str,
                        raw_secrets: list[str], instance_id: str,
-                       fingerprint_only: bool = False) -> None:
+                       fingerprint_only: bool = False, v3_fingerprint_only: bool = False,
+                       v3_migration_only: bool = False) -> None:
     """独立 v1 库中解析固定 DDL，事务回滚后核对 v1 完整保留。"""
     ddl_database = _database_name()
     app_password, probe_password = _create_role_and_database(
@@ -495,6 +496,23 @@ def _check_v2_ddl_case(*, port: int, admin: str, password: str, app: str, probe:
                 if tables != V2_TABLES:
                     raise pg.SmokeFailure("v2 DDL did not create the exact table set")
                 v2_fingerprint = public_schema_fingerprint(connection)
+                if v3_fingerprint_only:
+                    from src.portable.dedup_ddl import CREATE_STATEMENTS as V3_STATEMENTS, MIGRATION_CHECKSUM as V3_CHECKSUM
+                    for statement in V3_STATEMENTS:
+                        connection.execute(schema.text(statement))
+                    connection.execute(schema.text(
+                        'ALTER TABLE public.app_schema_version DROP CONSTRAINT app_schema_version_version_check'
+                    ))
+                    connection.execute(schema.text(
+                        'ALTER TABLE public.app_schema_version ADD CONSTRAINT app_schema_version_version_check '
+                        'CHECK (version IN (1, 2, 3))'
+                    ))
+                    connection.execute(schema.text('UPDATE public.app_schema_version SET version = 3'))
+                    connection.execute(schema.text(
+                        "INSERT INTO public.app_schema_migrations (migration_id, checksum) "
+                        "VALUES ('003_processed_item_history', :checksum)"
+                    ), {"checksum": V3_CHECKSUM})
+                    v3_fingerprint = public_schema_fingerprint(connection)
                 raise _ExpectedDdlRollback()
         except _ExpectedDdlRollback:
             pass
@@ -506,7 +524,10 @@ def _check_v2_ddl_case(*, port: int, admin: str, password: str, app: str, probe:
               ]:
         raise pg.SmokeFailure("rolled-back v2 DDL altered the v1 database")
     if fingerprint_only:
-        print(f"UPSTREAM_SCHEMA_FINGERPRINTS v1={v1_fingerprint} v2={v2_fingerprint}")
+        if v3_fingerprint_only:
+            print(f"DEDUP_SCHEMA_FINGERPRINTS v2={v2_fingerprint} v3={v3_fingerprint}")
+        else:
+            print(f"UPSTREAM_SCHEMA_FINGERPRINTS v1={v1_fingerprint} v2={v2_fingerprint}")
         return
     if (v1_fingerprint, v2_fingerprint) != (V1_FINGERPRINT, V2_FINGERPRINT):
         raise pg.SmokeFailure("frozen schema fingerprints differ from isolated PostgreSQL")
@@ -549,6 +570,64 @@ def _check_v2_ddl_case(*, port: int, admin: str, password: str, app: str, probe:
     if _query(port, ddl_database, probe, probe_password,
               "SELECT version FROM public.app_schema_version") != [(2,)]:
         raise pg.SmokeFailure("probe cannot read v2 version")
+    if v3_migration_only:
+        from src.portable.dedup_migration import migrate_dedup_schema
+        from src.portable.schema_catalog import V3_FINGERPRINT
+        owner = str(uuid.uuid4())
+        task_id = str(uuid.uuid4())
+        result_id = str(uuid.uuid4())
+        _query(port, ddl_database, admin, password,
+               "INSERT INTO public.users (id, username, password_hash, role) VALUES (%s, %s, 'x', 'operator')",
+               (owner, "dedup_" + secrets.token_hex(4)))
+        _query(port, ddl_database, admin, password,
+               "INSERT INTO public.tasks (id, owner_id, task_name, keyword) VALUES (%s, %s, 'fixture', 'fixture')",
+               (task_id, owner))
+        _query(port, ddl_database, admin, password,
+               "INSERT INTO public.monitoring_results (id, owner_id, task_id, item_id) VALUES (%s, %s, %s, %s)",
+               (result_id, owner, task_id, "123456789"))
+        engine = _admin_engine(port=port, database=ddl_database, user=admin, password=password)
+        try:
+            result = migrate_dedup_schema(engine, roles, pgdata=pgdata, instance_id=identity,
+                                          verify_maintenance=lambda: None, verify_backup=lambda: None)
+            assert (result.version, result.status) == (3, "applied")
+            repeat = migrate_dedup_schema(engine, roles, pgdata=pgdata, instance_id=identity,
+                                          verify_maintenance=lambda: None, verify_backup=lambda: None)
+            assert (repeat.version, repeat.status) == (3, "already_applied")
+            with engine.begin() as connection:
+                connection.execute(schema.text('SET LOCAL search_path = pg_catalog, "public"'))
+                assert public_schema_fingerprint(connection) == V3_FINGERPRINT
+        finally:
+            engine.dispose()
+        assert _query(port, ddl_database, app, app_password,
+                      "SELECT item_id FROM public.processed_items WHERE owner_id=%s", (owner,)) == [("123456789",)]
+        from src.storage.postgres_adapter import PostgresAdapter
+        storage = PostgresAdapter(_dsn(port=port, database=ddl_database, user=app, password=app_password)
+                                  .replace("postgresql://", "postgresql+psycopg2://", 1))
+        try:
+            assert storage.delete_results("fixture", owner_id=owner) == 1
+            assert _query(port, ddl_database, app, app_password,
+                          "SELECT item_id FROM public.processed_items WHERE owner_id=%s", (owner,)) == [("123456789",)]
+            assert storage.result_exists("123456789", owner_id=owner)
+            other_owner = str(uuid.uuid4())
+            _query(port, ddl_database, admin, password,
+                   "INSERT INTO public.users (id, username, password_hash, role) VALUES (%s, %s, 'x', 'operator')",
+                   (other_owner, "dedup_" + secrets.token_hex(4)))
+            assert not storage.result_exists("123456789", owner_id=other_owner)
+            assert storage.request_result_reprocess(owner, ["123456789"]) == 1
+            assert not storage.result_exists("123456789", owner_id=owner)
+            record = {"商品信息": {"商品ID": "123456789", "商品链接": "https://www.goofish.com/item?id=123456789"}}
+            saved, created = storage.save_result_if_absent("fixture", record, owner_id=owner)
+            assert created and saved["_dedup_reprocessed"] is True
+            assert storage.result_exists("123456789", owner_id=owner)
+            _, created_again = storage.save_result_if_absent("fixture", record, owner_id=owner)
+            assert not created_again
+            assert _query(port, ddl_database, admin, password,
+                          "SELECT action FROM public.audit_logs WHERE user_id=%s ORDER BY created_at", (owner,)) == [
+                              ("results_deleted",), ("dedup_reprocess_requested",), ("dedup_reprocessed",),
+                          ]
+        finally:
+            storage.engine.dispose()
+        return
     for role, role_password, statement in (
         (app, app_password, "CREATE TABLE public.forbidden_v2_ddl (id integer)"),
         (app, app_password, "SELECT migration_id FROM public.app_schema_migrations"),
@@ -923,6 +1002,9 @@ def _check_v2_provision_and_backup(state, port, admin, password, runtime_root):
 
 def run_smoke(postgres_root: Path | None = None, *, prompt_only: bool = False,
               migration_only: bool = False, fingerprint_only: bool = False,
+              v3_fingerprint_only: bool = False,
+              v3_migration_only: bool = False,
+              v3_provision_only: bool = False,
               v2_backup_only: bool = False, export_v1_fixture: Path | None = None) -> dict[str, str]:
     lock = pg._load_lock()
     runtime_root = pg._runtime_root(lock, postgres_root)
@@ -939,7 +1021,8 @@ def run_smoke(postgres_root: Path | None = None, *, prompt_only: bool = False,
                 created_parents.append(directory)
             pg._assert_repository_path_without_reparse(directory)
         pg._assert_disk_floor(pg._TEST_PARENT)
-        root = Path(tempfile.mkdtemp(prefix="集成 冒烟-schema-", dir=pg._TEST_PARENT))
+        prefix = "schema-dedup-" if v3_migration_only or v3_provision_only else "集成 冒烟-schema-"
+        root = Path(tempfile.mkdtemp(prefix=prefix, dir=pg._TEST_PARENT))
         state = pg.SmokeState(root=root, data_root=root / "pgdata", pg_log=root / "postgres.log")
         diagnostics = root / "diagnostics"
         diagnostics.mkdir()
@@ -961,8 +1044,34 @@ def run_smoke(postgres_root: Path | None = None, *, prompt_only: bool = False,
         pg._append_server_configuration(state.data_root, port)
         state.postgres_start_attempted, state.postgres_port, state.postgres_start_epoch = True, port, __import__("time").time()
         pg._run_tool([pg_ctl, "start", "-D", state.data_root, "-l", state.pg_log, "-o", f"-p {port}", "-w", "-t", "30"], stage="schema-pg-start", diagnostic_root=diagnostics, timeout=45, direct_output=True)
-        state.postgres_pid = pg._read_owned_postmaster_identity(state).pid
-        if migration_only or fingerprint_only:
+        import time
+        for attempt in range(10):
+            try:
+                state.postgres_pid = pg._read_owned_postmaster_identity(state).pid
+                break
+            except pg.SmokeFailure:
+                if attempt == 9:
+                    raise
+                time.sleep(0.2)
+        if v3_provision_only:
+            database = _database_name()
+            app_password, probe_password = _create_role_and_database(
+                port=port, admin=admin, password=password, app=app, probe=probe,
+                database=database, raw_secrets=state.raw_secrets)
+            engine = _admin_engine(port=port, database=database, user=admin, password=password)
+            try:
+                schema.initialize_schema(engine, roles=schema.DatabaseRoles(admin, app, probe), target_version=3)
+                with engine.begin() as connection:
+                    connection.execute(schema.text('SET LOCAL search_path = pg_catalog, "public"'))
+                    from src.portable.schema_catalog import V3_FINGERPRINT
+                    assert public_schema_fingerprint(connection) == V3_FINGERPRINT
+            finally:
+                engine.dispose()
+            assert _query(port, database, app, app_password,
+                          "SELECT count(*) FROM public.processed_items") == [(0,)]
+            assert _query(port, database, probe, probe_password,
+                          "SELECT version FROM public.app_schema_version") == [(3,)]
+        elif migration_only or fingerprint_only or v3_fingerprint_only or v3_migration_only:
             marker_id = str(uuid.uuid4())
             (state.data_root / ".aigoofish-cluster.json").write_text(json.dumps({
                 "format_version": 1, "instance_id": marker_id,
@@ -970,7 +1079,9 @@ def run_smoke(postgres_root: Path | None = None, *, prompt_only: bool = False,
             }), encoding="utf-8")
             _check_v2_ddl_case(port=port, admin=admin, password=password, app=app,
                                probe=probe, raw_secrets=state.raw_secrets,
-                               instance_id=marker_id, fingerprint_only=fingerprint_only)
+                               instance_id=marker_id, fingerprint_only=fingerprint_only or v3_fingerprint_only,
+                               v3_fingerprint_only=v3_fingerprint_only,
+                               v3_migration_only=v3_migration_only)
         elif v2_backup_only:
             _check_v2_provision_and_backup(state, port, admin, password, runtime_root)
         else:
@@ -981,8 +1092,16 @@ def run_smoke(postgres_root: Path | None = None, *, prompt_only: bool = False,
                 prompt_only=prompt_only,
             )
         success = True
-        scope = "v2-fingerprint" if fingerprint_only else "v2-migration" if migration_only else "v2-backup" if v2_backup_only else "full"
-        return {"postgres_version": str(lock["version"]), "schema_version": "2" if migration_only or v2_backup_only else "1",
+        scope = (
+            "v3-fingerprint" if v3_fingerprint_only else
+            "v3-migration" if v3_migration_only else
+            "v3-provision" if v3_provision_only else
+            "v2-fingerprint" if fingerprint_only else
+            "v2-migration" if migration_only else
+            "v2-backup" if v2_backup_only else "full"
+        )
+        version = "3" if v3_migration_only or v3_provision_only else "2" if migration_only or v2_backup_only else "1"
+        return {"postgres_version": str(lock["version"]), "schema_version": version,
                 "result": "PASS", "scope": scope}
     finally:
         clean = True

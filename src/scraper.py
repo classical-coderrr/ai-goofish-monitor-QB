@@ -1072,6 +1072,9 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
     recommended_item_count = 0
     stop_scraping = False
     end_reason = "完成了全部设置商品分析"
+    if owner_id and STORAGE_BACKEND() == "postgres" and not DB_DEDUP_ENABLED():
+        log_time("数据库去重开关已关闭；本任务要求持久去重，停止抓取。", task_name=task_name, level="error")
+        return processed_item_count, recommended_item_count, "DEDUP_DISABLED"
     db_dedup_enabled = bool(owner_id) and STORAGE_BACKEND() == "postgres" and DB_DEDUP_ENABLED()
     checkpoint_to_jsonl = not (bool(owner_id) and STORAGE_BACKEND() == "postgres")
 
@@ -1145,8 +1148,23 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
             except Exception as e:
                 print(f"LOG: 初始化存储层失败，将回退本地 state 文件: {e}")
         use_storage_dedup = bool(db_dedup_enabled and owner_storage is not None)
+        if use_storage_dedup:
+            try:
+                if not owner_storage.processed_history_available():
+                    log_time("当前数据库尚未升级独立去重历史，停止任务以避免重复处理。", task_name=task_name, level="error")
+                    await browser.close()
+                    return processed_item_count, recommended_item_count, "DEDUP_SCHEMA_UPGRADE_REQUIRED"
+            except Exception as e:
+                log_time(f"核验去重历史失败，停止任务: {e}", task_name=task_name, level="error")
+                await browser.close()
+                return processed_item_count, recommended_item_count, "DEDUP_STORAGE_UNAVAILABLE"
         if db_dedup_enabled and not use_storage_dedup:
-            print("LOG: 数据库去重已开启但存储层不可用，后续将依赖写入阶段处理。")
+            log_time("数据库去重历史不可用，停止任务以避免重复处理商品。", task_name=task_name, level="error")
+            try:
+                await browser.close()
+            except Exception as e:
+                log_time(f"关闭浏览器失败: {e}", task_name=task_name, level="warning")
+            return processed_item_count, recommended_item_count, "DEDUP_STORAGE_UNAVAILABLE"
 
         if owner_id and owner_storage is not None:
             try:
@@ -2603,6 +2621,9 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                 if visual_settings["image_prefilter_enabled"]:
                     log_time(f"第 {page_num} 页图片预筛：逐件处理；通过的商品先写入去重历史。", task_name=task_name)
 
+                    class DedupCheckError(RuntimeError):
+                        pass
+
                     async def is_duplicate_for_prefilter(item):
                         key = build_result_dedup_item_id({"商品信息": item})
                         if not key or key in processed_item_ids:
@@ -2611,7 +2632,10 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                             item_id = build_result_dedup_item_id({"商品信息": item})
                             if not item_id:
                                 return True
-                            return owner_storage.result_exists(item_id, owner_id=owner_id, task_name=task_name)
+                            try:
+                                return owner_storage.result_exists(item_id, owner_id=owner_id, task_name=task_name)
+                            except Exception as exc:
+                                raise DedupCheckError(f"商品 #{item_id} 去重历史查询失败") from exc
                         return False
 
                     async def collect_prefilter_images(item):
@@ -2664,6 +2688,8 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                             item_id = build_result_dedup_item_id({"商品信息": item})
                             if item_id:
                                 processed_item_ids.add(item_id)
+                                if meta.get("created"):
+                                    log_time(f"商品 #{item_id} 已写入结果和去重历史。", task_name=task_name)
                             if meta.get("created") and count_created:
                                 processed_item_count += 1
                                 save_task_stats(task_name, processed_item_count, recommended_item_count)
@@ -2711,12 +2737,13 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                             if owner_storage.result_exists(dedup_item_id, owner_id=owner_id, task_name=task_name):
                                 processed_item_ids.add(unique_key)
                                 log_time(
-                                    f"[页内进度 {i}/{total_items_on_page}] 商品命中数据库去重，跳过：{item_data['商品标题'][:20]}...",
+                                    f"[页内进度 {i}/{total_items_on_page}] 商品 #{dedup_item_id} 命中数据库去重，跳过。",
                                     task_name=task_name,
                                 )
                                 continue
                         except Exception as e:
-                            log_time(f"数据库预去重检查失败，继续处理详情: {e}", task_name=task_name, level="warning")
+                            log_time(f"商品 #{dedup_item_id} 数据库预去重检查失败，停止任务: {e}", task_name=task_name, level="error")
+                            return processed_item_count, recommended_item_count, "DEDUP_CHECK_FAILED"
 
                     cached_entry = None
                     prefilter_checkpoint = None
@@ -2738,6 +2765,9 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                             record_risk_control(current_account_name, "FAIL_SYS_USER_VALIDATE", task_name)
                             await browser.close()
                             return processed_item_count, recommended_item_count, end_reason
+                        except DedupCheckError as e:
+                            log_time(f"图片预筛前去重检查失败，停止任务: {e}", task_name=task_name, level="error")
+                            return processed_item_count, recommended_item_count, "DEDUP_CHECK_FAILED"
                         if not accepted_entries:
                             continue
                         cached_entry = accepted_entries[0]
@@ -3013,15 +3043,11 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                             if cached_entry is not None and isinstance(final_record.get("ai_analysis"), dict):
                                 final_record["ai_analysis"]["image_prefilter"] = cached_entry["image_prefilter"]
                             final_record["is_recommended"] = should_notify
-                            checkpoint_is_jsonl = bool(
-                                prefilter_checkpoint
-                                and prefilter_checkpoint.get("backend") == "jsonl"
-                            )
                             save_meta = await save_to_jsonl(
                                 final_record,
                                 keyword,
                                 return_meta=True,
-                                update_existing=checkpoint_is_jsonl,
+                                update_existing=bool(prefilter_checkpoint),
                             )
                             if not save_meta.get("saved"):
                                 log_time("结果保存失败，跳过通知并继续后续流程。", task_name=task_name, level="warning")
@@ -3039,7 +3065,7 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                                 log_time("结果命中去重（并发或历史数据），本次不通知。", task_name=task_name)
                                 continue
 
-                            if should_notify:
+                            if should_notify and not save_meta.get("reprocessed"):
                                 log_time("结果首次入库且满足通知条件，开始发送通知。", task_name=task_name)
                                 await send_all_notifications(
                                     notify_item_data,
@@ -3048,6 +3074,8 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                                     bound_task=task_name,
                                     bound_account=bound_account,
                                 )
+                            elif should_notify and save_meta.get("reprocessed"):
+                                log_time("商品已按用户请求重新处理，本次不重复发送推荐通知。", task_name=task_name)
 
                             processed_item_ids.add(unique_key)
                             processed_item_count += 1

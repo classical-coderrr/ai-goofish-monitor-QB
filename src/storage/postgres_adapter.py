@@ -12,13 +12,13 @@ from contextlib import contextmanager
 from pathlib import Path
 from uuid import UUID
 
-from sqlalchemy import create_engine, and_, or_
+from sqlalchemy import create_engine, and_, or_, func, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import sessionmaker, Session as DBSession
 
 from .interface import StorageInterface
 from .models import (
-    Base, User, Session, Task, MonitoringResult,
+    Base, User, Session, Task, MonitoringResult, ProcessedItem,
     BayesProfile, BayesSample, UserFeedback, AiCriteria, PromptTemplate,
     UserApiConfig, UserNotificationConfig, UserPlatformAccount, AuditLog,
     UserGroup, UserGroupMember, GroupPermission
@@ -111,11 +111,29 @@ class PostgresAdapter(StorageInterface):
         )
         self.SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=self.engine)
         self.project_root = Path(__file__).resolve().parent.parent.parent
+        self._processed_history_available: Optional[bool] = None
+
+    def processed_history_available(self) -> bool:
+        """检查独立去重历史是否存在；便携旧 schema 不擅自改表。"""
+        if self._processed_history_available is None:
+            with self.get_session() as session:
+                self._processed_history_available = bool(session.execute(text(
+                    "SELECT to_regclass('public.processed_items') IS NOT NULL"
+                )).scalar_one())
+        return self._processed_history_available
     
     def create_tables(self):
         """创建所有数据库表"""
         Base.metadata.create_all(bind=self.engine)
         with self.get_session() as session:
+            # 保留已发行结果的去重历史；再次启动时只补入缺失键。
+            session.execute(text("""
+                INSERT INTO processed_items (id, owner_id, item_id, first_processed_at, last_processed_at)
+                SELECT id, owner_id, item_id, COALESCE(crawled_at, now()), COALESCE(crawled_at, now())
+                FROM monitoring_results
+                WHERE owner_id IS NOT NULL AND item_id IS NOT NULL AND btrim(item_id) <> ''
+                ON CONFLICT (owner_id, item_id) DO NOTHING
+            """))
             self._ensure_system_groups(session)
             self._ensure_system_prompt_templates(session)
             self._ensure_system_ai_criteria(session)
@@ -1061,6 +1079,8 @@ class PostgresAdapter(StorageInterface):
     
     def save_result(self, task_name: str, result_data: Dict[str, Any], owner_id: Optional[str] = None) -> Dict[str, Any]:
         """保存监控结果"""
+        if owner_id and not self.processed_history_available():
+            raise RuntimeError("数据库尚未具备独立去重历史，拒绝写入商品结果")
         with self.get_session() as session:
             payload = self._build_result_payload(session, task_name, result_data, owner_id)
             if not payload.get("item_id"):
@@ -1073,7 +1093,34 @@ class PostgresAdapter(StorageInterface):
             
             session.add(result)
             session.flush()
+            if owner_id:
+                session.execute(
+                    insert(ProcessedItem)
+                    .values(id=result.id, owner_id=owner_id, item_id=payload["item_id"])
+                    .on_conflict_do_nothing(index_elements=["owner_id", "item_id"])
+                )
             return self._to_dict(result)
+
+    def update_result_if_exists(
+        self, task_name: str, result_data: Dict[str, Any], owner_id: Optional[str] = None
+    ) -> bool:
+        """将本次图片预筛检查点替换为完整商品结果。"""
+        if owner_id and not self.processed_history_available():
+            raise RuntimeError("数据库尚未具备独立去重历史，拒绝更新商品结果")
+        with self.get_session() as session:
+            payload = self._build_result_payload(session, task_name, result_data, owner_id)
+            item_id = payload.get("item_id")
+            if not item_id:
+                return False
+            query = session.query(MonitoringResult).filter(MonitoringResult.item_id == item_id)
+            query = query.filter(MonitoringResult.owner_id == owner_id) if owner_id else query.filter(MonitoringResult.owner_id.is_(None))
+            result = query.with_for_update().first()
+            if result is None:
+                return False
+            for key in ("product_info", "seller_info", "ai_analysis", "ml_precalc", "recommendation_score", "is_recommended"):
+                setattr(result, key, payload[key])
+            session.flush()
+            return True
     
     def get_results(
         self, 
@@ -1142,8 +1189,18 @@ class PostgresAdapter(StorageInterface):
         normalized_item_id = str(item_id or "").strip()
         if not normalized_item_id:
             return False
+        if owner_id and not self.processed_history_available():
+            raise RuntimeError("数据库尚未具备独立去重历史，拒绝判定商品为新商品")
 
         with self.get_session() as session:
+            if owner_id:
+                history = session.query(ProcessedItem).filter(
+                    ProcessedItem.owner_id == owner_id,
+                    ProcessedItem.item_id == normalized_item_id,
+                ).first()
+                if history is not None:
+                    return history.reprocess_requested_at is None
+
             query = session.query(MonitoringResult).filter(MonitoringResult.item_id == normalized_item_id)
             if owner_id:
                 query = query.filter(MonitoringResult.owner_id == owner_id)
@@ -1161,11 +1218,54 @@ class PostgresAdapter(StorageInterface):
         result_data: Dict[str, Any],
         owner_id: Optional[str] = None
     ) -> Tuple[Optional[Dict[str, Any]], bool]:
-        """幂等保存结果（基于数据库唯一约束）。"""
+        """结果和持久去重历史在同一事务内保存。"""
+        if owner_id and not self.processed_history_available():
+            raise RuntimeError("数据库尚未具备独立去重历史，拒绝写入商品结果")
         with self.get_session() as session:
             payload = self._build_result_payload(session, task_name, result_data, owner_id)
-            if not payload.get("item_id"):
+            item_id = payload.get("item_id")
+            if not item_id:
                 return None, False
+
+            reprocessed = False
+            history_created = False
+            if owner_id:
+                history_insert = (
+                    insert(ProcessedItem)
+                    .values(owner_id=owner_id, item_id=item_id)
+                    .on_conflict_do_nothing(index_elements=["owner_id", "item_id"])
+                    .returning(ProcessedItem.id)
+                )
+                history_created = session.execute(history_insert).scalar_one_or_none() is not None
+                if not history_created:
+                    history = session.query(ProcessedItem).filter(
+                        ProcessedItem.owner_id == owner_id,
+                        ProcessedItem.item_id == item_id,
+                    ).with_for_update().one()
+                    if history.reprocess_requested_at is None:
+                        return None, False
+                    reprocessed = True
+                    history.reprocess_requested_at = None
+                    history.last_processed_at = func.now()
+
+            if reprocessed:
+                existing = session.query(MonitoringResult).filter(
+                    MonitoringResult.owner_id == owner_id,
+                    MonitoringResult.item_id == item_id,
+                ).with_for_update().first()
+                if existing is not None:
+                    for key, value in payload.items():
+                        if key not in {"owner_id", "item_id"}:
+                            setattr(existing, key, value)
+                    existing.crawled_at = func.now()
+                    session.add(AuditLog(
+                        user_id=owner_id, action="dedup_reprocessed", resource_type="processed_items",
+                        resource_id=item_id, details={"task_name": task_name},
+                    ))
+                    session.flush()
+                    refreshed = self._result_to_legacy_format(existing)
+                    refreshed["_dedup_reprocessed"] = True
+                    return refreshed, True
 
             insert_stmt = (
                 insert(MonitoringResult)
@@ -1175,12 +1275,47 @@ class PostgresAdapter(StorageInterface):
             )
             inserted_id = session.execute(insert_stmt).scalar_one_or_none()
             if inserted_id is None:
+                if history_created:
+                    session.add(AuditLog(
+                        user_id=owner_id, action="dedup_recorded", resource_type="processed_items",
+                        resource_id=item_id, details={"task_name": task_name, "source": "existing_result"},
+                    ))
                 return None, False
 
             created = session.query(MonitoringResult).filter(MonitoringResult.id == inserted_id).first()
             if not created:
                 return None, False
-            return self._result_to_legacy_format(created), True
+            if owner_id:
+                session.add(AuditLog(
+                    user_id=owner_id,
+                    action="dedup_reprocessed" if reprocessed else "dedup_recorded",
+                    resource_type="processed_items", resource_id=item_id,
+                    details={"task_name": task_name},
+                ))
+            saved = self._result_to_legacy_format(created)
+            if reprocessed:
+                saved["_dedup_reprocessed"] = True
+            return saved, True
+
+    def request_result_reprocess(self, owner_id: str, item_ids: Optional[List[str]] = None) -> int:
+        """显式允许重新分析选中商品，或重置该用户的全部去重历史。"""
+        if not self.processed_history_available():
+            raise RuntimeError("当前便携数据库版本尚不支持独立去重历史")
+        normalized_ids = sorted({str(item_id).strip() for item_id in (item_ids or []) if str(item_id).strip()})
+        with self.get_session() as session:
+            query = session.query(ProcessedItem).filter(ProcessedItem.owner_id == owner_id)
+            if item_ids is not None:
+                query = query.filter(ProcessedItem.item_id.in_(normalized_ids))
+            count = query.update({ProcessedItem.reprocess_requested_at: func.now()}, synchronize_session=False)
+            if count:
+                session.add(AuditLog(
+                    user_id=owner_id,
+                    action="dedup_reprocess_requested",
+                    resource_type="processed_items",
+                    details={"count": count, "scope": "selected" if item_ids is not None else "all",
+                             "item_ids": normalized_ids if item_ids is not None else None},
+                ))
+            return count
     
     def delete_results(
         self, 
@@ -1207,6 +1342,14 @@ class PostgresAdapter(StorageInterface):
                 query = query.filter(MonitoringResult.item_id.in_(item_ids))
             
             count = query.delete(synchronize_session=False)
+            if count and owner_id:
+                session.add(AuditLog(
+                    user_id=owner_id,
+                    action="results_deleted",
+                    resource_type="monitoring_results",
+                    resource_id=str(task.id),
+                    details={"count": count, "item_ids": item_ids if item_ids else None},
+                ))
             return count
     
     # ============== 贝叶斯配置管理 ==============

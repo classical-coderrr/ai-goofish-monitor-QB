@@ -1215,6 +1215,12 @@ public sealed class RealPortableStackHost : IAsyncDisposable
     public async Task<PortableSchemaUpgradeResult> UpgradeSchemaWithBackupAndStopAsync(
         string destination, string passphrase, CancellationToken cancellationToken = default)
     {
+        var targetVersion = CurrentSchemaVersion switch
+        {
+            1 => 2,
+            2 => 3,
+            _ => throw new InvalidOperationException("当前数据库无需升级或版本不可用。"),
+        };
         if (!await _recoveryGate.WaitAsync(0, cancellationToken).ConfigureAwait(false))
             throw new InvalidOperationException("已有实例恢复、备份或升级操作正在进行。");
         try
@@ -1249,7 +1255,8 @@ public sealed class RealPortableStackHost : IAsyncDisposable
                     await VerifyQuiesced(cancellationToken).ConfigureAwait(false);
                     var secrets = new WindowsInstanceSecretsStore().Load(_lease);
                     return await PortableSchemaMigrationRunner.RunAsync(
-                        Bundle, _lease, secrets, _postgresPort, backup, VerifyQuiesced, cancellationToken)
+                        Bundle, _lease, secrets, _postgresPort, backup, VerifyQuiesced, cancellationToken,
+                        targetVersion: targetVersion)
                         .ConfigureAwait(false);
                 }
                 finally

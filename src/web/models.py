@@ -254,6 +254,11 @@ class DeleteResultsBatchRequest(BaseModel):
     item_ids: Optional[List[str]] = None
 
 
+class ReprocessResultsRequest(BaseModel):
+    item_ids: Optional[List[str]] = None
+    reset_all: bool = False
+
+
 class GenericSettings(BaseModel):
     LOGIN_IS_EDGE: Optional[bool] = None
     RUN_HEADLESS: Optional[bool] = None

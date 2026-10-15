@@ -42,12 +42,14 @@ V2_BUSINESS_TABLES = frozenset({
     "price_observations", "criteria_generation_jobs",
 })
 V2_TABLES = V1_TABLES | V2_BUSINESS_TABLES | {"app_schema_migrations"}
+V3_TABLES = V2_TABLES | {"processed_items"}
 
 # PostgreSQL 17.11、固定 search_path 下的 pg_catalog 结构指纹。
 # 覆盖表/列类型/默认值/非空/约束/索引/函数/独立类型。由两套全新隔离
 # 集群分别计算并核对一致；升级执行前后必须精确匹配。
 V1_FINGERPRINT = "6887006d68420a65738f2c40f223af242e5a8d0a5f95625c3444902a49746f91"
 V2_FINGERPRINT = "3ef0ea1f60807abeb5e8e1ad7efa85c731a9411fb81d533c13f24b2a91ab840f"
+V3_FINGERPRINT = "6a3f73860f849f21c3b9817dc79861b21ef7c12f314c7e0b4ba9e699d5ef0f66"
 
 
 def expected_tables(version: int) -> frozenset[str]:
@@ -55,4 +57,6 @@ def expected_tables(version: int) -> frozenset[str]:
         return V1_TABLES
     if version == 2:
         return V2_TABLES
+    if version == 3:
+        return V3_TABLES
     raise ValueError("unsupported portable schema version")

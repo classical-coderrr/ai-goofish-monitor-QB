@@ -256,6 +256,7 @@ async def save_to_jsonl(
         "created": False,
         "duplicate": False,
         "updated": False,
+        "reprocessed": False,
         "backend": "none",
     }
     owner_id = str(os.getenv("GOOFISH_OWNER_ID", "")).strip()
@@ -269,6 +270,12 @@ async def save_to_jsonl(
                 from src.storage import get_storage
                 storage = get_storage()
                 dedup_item_id = build_result_dedup_item_id(data_record)
+
+                if update_existing and dedup_item_id:
+                    updater = getattr(storage, "update_result_if_exists", None)
+                    if callable(updater) and updater(task_name, data_record, owner_id=owner_id):
+                        meta.update({"saved": True, "updated": True, "backend": "storage"})
+                        return meta if return_meta else True
 
                 if DB_DEDUP_ENABLED():
                     if not dedup_item_id:
@@ -284,6 +291,7 @@ async def save_to_jsonl(
                         "saved": True,
                         "created": bool(created),
                         "duplicate": not bool(created),
+                        "reprocessed": bool(saved_result and saved_result.get("_dedup_reprocessed")),
                         "backend": "storage",
                     })
                     if saved_result is None and created:
@@ -297,10 +305,10 @@ async def save_to_jsonl(
                 meta.update({"saved": True, "created": True, "backend": "storage"})
                 return meta if return_meta else True
         except Exception as e:
-            from src.config import JSONL_FALLBACK_ON_DB_ERROR
-            if not JSONL_FALLBACK_ON_DB_ERROR():
+            from src.config import DB_DEDUP_ENABLED, JSONL_FALLBACK_ON_DB_ERROR, STORAGE_BACKEND
+            if (STORAGE_BACKEND() == "postgres" and DB_DEDUP_ENABLED()) or not JSONL_FALLBACK_ON_DB_ERROR():
                 logger.error(
-                    f"多用户结果写入存储层失败且未启用jsonl回退: {e}",
+                    f"多用户结果写入存储层失败，为保证去重一致性未回退 JSONL: {e}",
                     extra={"event": "save_result_storage_failed_no_fallback", "owner_id": owner_id, "task_name": task_name},
                 )
                 meta["backend"] = "storage"

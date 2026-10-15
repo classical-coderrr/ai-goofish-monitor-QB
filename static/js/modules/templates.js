@@ -31,6 +31,12 @@ var templates = {
                             <div class="filter-label">刷新</div>
                             <button id="refresh-results-btn" class="control-button results-refresh-btn">🔄 刷新</button>
                         </div>
+                        <div class="filter-group hidden" id="dedup-history-controls">
+                            <div class="filter-label">去重历史</div>
+                            <input id="reprocess-item-id" class="results-manual-input" inputmode="numeric" placeholder="输入商品 ID 重新处理" aria-label="要重新处理的商品 ID">
+                            <button id="reprocess-item-id-btn" class="control-button warning-btn">重新处理</button>
+                            <button id="reset-dedup-history-btn" class="control-button warning-btn">重置全部</button>
+                        </div>
                         <div class="filter-group results-select-group">
                             <div class="filter-label">操作模式</div>
                             <button id="enter-selection-mode-btn" class="control-button results-select-btn">☑ 选择</button>
@@ -46,6 +52,7 @@ var templates = {
                                 <div class="results-batch-actions">
                                     <button id="feedback-trusted-btn" class="control-button success-btn" disabled>👍 批量可信</button>
                                     <button id="feedback-untrusted-btn" class="control-button warning-btn" disabled>👎 批量不可信</button>
+                                    <button id="reprocess-results-btn" class="control-button warning-btn hidden" disabled>重新处理选中商品</button>
                                     <button id="delete-results-btn" class="control-button danger-btn" disabled>🗑️ 删除结果</button>
                                 </div>
                             </div>

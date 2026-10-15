@@ -34,7 +34,8 @@ def _send_frame(frame: dict) -> None:
     sys.stdout.buffer.flush()
 
 
-def _verify_backup(path: Path, digest: str, instance_id: str, data_root: Path) -> None:
+def _verify_backup(path: Path, digest: str, instance_id: str, data_root: Path,
+                   expected_version: int) -> None:
     if (not path.is_absolute() or not data_root.is_absolute() or
         len(digest) != 64 or set(digest) - set("0123456789abcdef")):
         raise BackupArchiveError("migration backup proof is invalid")
@@ -55,8 +56,8 @@ def _verify_backup(path: Path, digest: str, instance_id: str, data_root: Path) -
         if not 2 <= header_size <= MAX_HEADER_BYTES:
             raise BackupArchiveError("migration backup header is invalid")
         metadata, _, _ = _parse_header(_read_exact(stream, header_size))
-        if metadata["instance_id"] != instance_id or metadata["schema_version"] != 1:
-            raise BackupArchiveError("migration backup does not match the v1 instance")
+        if metadata["instance_id"] != instance_id or metadata["schema_version"] != expected_version:
+            raise BackupArchiveError("migration backup does not match the source instance")
         stream.seek(0)
         while block := stream.read(1024 * 1024):
             observed.update(block)
@@ -70,9 +71,11 @@ def run() -> int:
         request = _read_frame(64 * 1024)
         if set(request) != {
             "type", "session", "data_root", "pgdata", "instance_id", "admin_dsn",
-            "admin_role", "app_role", "probe_role", "backup_file", "backup_sha256",
+            "admin_role", "app_role", "probe_role", "backup_file", "backup_sha256", "target_version",
         } or request["type"] != "migrate":
             raise ValueError("migration request contract is invalid")
+        if request["target_version"] not in (2, 3):
+            raise ValueError("migration target version is invalid")
         session = request["session"]
         if not isinstance(session, str) or len(session) != 64 or set(session) - set("0123456789abcdef"):
             raise ValueError("migration session is invalid")
@@ -90,10 +93,15 @@ def run() -> int:
 
         def verify_backup() -> None:
             _verify_backup(Path(request["backup_file"]), request["backup_sha256"],
-                           request["instance_id"], Path(request["data_root"]))
+                           request["instance_id"], Path(request["data_root"]),
+                           request["target_version"] - 1)
 
         engine = _engine_from_environment({ADMIN_DATABASE_ENVIRONMENT_VARIABLE: request["admin_dsn"]})
-        result = migrate_upstream_schema(
+        migration = migrate_upstream_schema if request["target_version"] == 2 else None
+        if migration is None:
+            from src.portable.dedup_migration import migrate_dedup_schema
+            migration = migrate_dedup_schema
+        result = migration(
             engine, DatabaseRoles(request["admin_role"], request["app_role"], request["probe_role"]),
             pgdata=Path(request["pgdata"]), instance_id=request["instance_id"],
             verify_maintenance=verify_maintenance, verify_backup=verify_backup)

@@ -415,7 +415,7 @@ def initialize_schema(
     ``Engine.begin()`` 回滚；已有或不兼容数据库不执行 ``create_all``。
     """
 
-    if target_version not in (1, 2):
+    if target_version not in (1, 2, 3):
         raise PortableSchemaError("portable schema target version is unsupported")
     try:
         bundle = load_seed_bundle(Path(seed_root)) if seed_root is not None else None
@@ -427,7 +427,10 @@ def initialize_schema(
             _acquire_schema_lock(connection)
             _assert_empty_public_schema(connection)
             _portable_metadata().create_all(bind=connection, checkfirst=False)
-            version_constraint = "version = 1" if target_version == 1 else "version IN (1, 2)"
+            version_constraint = (
+                "version = 1" if target_version == 1 else
+                "version IN (1, 2)" if target_version == 2 else "version IN (1, 2, 3)"
+            )
             connection.execute(
                 text(
                     f'CREATE TABLE "{SCHEMA_NAME}"."{VERSION_TABLE_NAME}" '
@@ -441,7 +444,7 @@ def initialize_schema(
                 ),
                 {"version": target_version},
             )
-            if target_version == 2:
+            if target_version >= 2:
                 from src.portable.upstream_ddl import CREATE_STATEMENTS, MIGRATION_CHECKSUM, MIGRATION_ID, ddl_checksum
 
                 if ddl_checksum() != MIGRATION_CHECKSUM:
@@ -453,21 +456,48 @@ def initialize_schema(
                     "INSERT INTO public.app_schema_migrations (migration_id, checksum) "
                     "VALUES (:migration_id, :checksum)"
                 ), {"migration_id": MIGRATION_ID, "checksum": MIGRATION_CHECKSUM})
+            if target_version == 3:
+                from src.portable.dedup_ddl import (
+                    CREATE_STATEMENTS as DEDUP_STATEMENTS, MIGRATION_CHECKSUM as DEDUP_CHECKSUM,
+                    MIGRATION_ID as DEDUP_ID, ddl_checksum as dedup_checksum,
+                )
+                if dedup_checksum() != DEDUP_CHECKSUM:
+                    raise PortableSchemaError("portable schema v3 DDL checksum differs")
+                for statement in DEDUP_STATEMENTS:
+                    connection.execute(text(statement))
+                connection.execute(text(
+                    "INSERT INTO public.app_schema_migrations (migration_id, checksum) "
+                    "VALUES (:migration_id, :checksum)"
+                ), {"migration_id": DEDUP_ID, "checksum": DEDUP_CHECKSUM})
             if bundle is not None:
                 apply_system_seeds(connection, bundle)
             if roles is not None:
                 _apply_role_grants(connection, roles)
-                if target_version == 2:
+                if target_version >= 2:
                     from src.portable.upstream_migration import _grant_v2_tables, _assert_v2_grants
 
                     _grant_v2_tables(connection, roles)
                     _assert_v2_grants(connection, roles)
-            if target_version == 2:
+                if target_version == 3:
+                    app = _quoted_identifier(roles.app)
+                    probe = _quoted_identifier(roles.probe)
+                    connection.execute(text(
+                        'REVOKE ALL PRIVILEGES ON TABLE public.processed_items FROM PUBLIC, ' + app + ', ' + probe
+                    ))
+                    connection.execute(text(
+                        'GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.processed_items TO ' + app
+                    ))
+            if target_version >= 2:
                 from src.portable.schema_catalog import V2_FINGERPRINT
                 from src.portable.schema_fingerprint import public_schema_fingerprint
 
-                if public_schema_fingerprint(connection) != V2_FINGERPRINT:
-                    raise PortableSchemaError("portable schema v2 structure differs")
+                if target_version == 3:
+                    from src.portable.schema_catalog import V3_FINGERPRINT
+                    expected_fingerprint = V3_FINGERPRINT
+                else:
+                    expected_fingerprint = V2_FINGERPRINT
+                if public_schema_fingerprint(connection) != expected_fingerprint:
+                    raise PortableSchemaError("portable schema structure differs")
         return target_version
     except PortableSchemaError:
         raise
@@ -488,11 +518,20 @@ def configure_role_grants(engine: Engine, roles: DatabaseRoles) -> None:
             _acquire_schema_lock(connection)
             version = _assert_compatible_schema(connection)
             _apply_role_grants(connection, roles)
-            if version == 2:
+            if version >= 2:
                 from src.portable.upstream_migration import _grant_v2_tables, _assert_v2_grants
 
                 _grant_v2_tables(connection, roles)
                 _assert_v2_grants(connection, roles)
+            if version == 3:
+                app = _quoted_identifier(roles.app)
+                probe = _quoted_identifier(roles.probe)
+                connection.execute(text(
+                    'REVOKE ALL PRIVILEGES ON TABLE public.processed_items FROM PUBLIC, ' + app + ', ' + probe
+                ))
+                connection.execute(text(
+                    'GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.processed_items TO ' + app
+                ))
     except PortableSchemaError:
         raise
     except Exception:
@@ -516,7 +555,7 @@ def _assert_compatible_schema(connection: Connection) -> int:
         raise SchemaInvalidError("schema version table is invalid") from None
     if len(rows) != 1 or isinstance(rows[0], bool) or not isinstance(rows[0], int) or rows[0] <= 0:
         raise SchemaInvalidError("schema version table must contain exactly one positive integer")
-    if rows[0] not in (1, 2):
+    if rows[0] not in (1, 2, 3):
         raise SchemaIncompatibleError("schema version is incompatible")
     return rows[0]
 

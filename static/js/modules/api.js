@@ -576,6 +576,25 @@ async function deleteResultsBatch(payload) {
     }
 }
 
+async function requestResultReprocess(payload) {
+    try {
+        const response = await fetch('/api/results/dedup/reprocess', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+        });
+        if (!response.ok) {
+            const errorData = await response.json();
+            throw new Error(errorData.detail || '重置去重历史失败');
+        }
+        return await response.json();
+    } catch (error) {
+        console.error('重置去重历史失败:', error);
+        Notification.error(`错误: ${error.message}`);
+        return null;
+    }
+}
+
 async function submitBayesFeedback(payload, options = {}) {
     const { silent = false } = options;
     try {

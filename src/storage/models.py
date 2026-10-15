@@ -190,6 +190,23 @@ class MonitoringResult(Base):
     )
 
 
+class ProcessedItem(Base):
+    """独立于可删除结果的商品去重历史。"""
+    __tablename__ = 'processed_items'
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    owner_id = Column(UUID(as_uuid=True), ForeignKey('users.id', ondelete='CASCADE'), nullable=False)
+    item_id = Column(String(128), nullable=False)
+    first_processed_at = Column(TIMESTAMP(timezone=True), server_default=func.now(), nullable=False)
+    last_processed_at = Column(TIMESTAMP(timezone=True), server_default=func.now(), nullable=False)
+    reprocess_requested_at = Column(TIMESTAMP(timezone=True), nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint('owner_id', 'item_id', name='uq_processed_owner_item'),
+        Index('idx_processed_owner', 'owner_id'),
+    )
+
+
 # ============== 贝叶斯相关 ==============
 
 class BayesProfile(Base):

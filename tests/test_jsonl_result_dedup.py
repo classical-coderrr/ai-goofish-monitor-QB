@@ -66,3 +66,24 @@ def test_concurrent_jsonl_saves_write_one_row_per_product(tmp_path, monkeypatch)
     assert sum(bool(result["created"]) for result in results) == 1
     assert sum(bool(result["duplicate"]) for result in results) == 7
     assert len(rows) == 1
+
+
+def test_postgres_dedup_failure_never_falls_back_to_jsonl(tmp_path, monkeypatch):
+    from src import config
+    from src import storage
+    from src.web import auth
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("GOOFISH_OWNER_ID", "11111111-1111-4111-8111-111111111111")
+    monkeypatch.setenv("GOOFISH_TASK_NAME", "mardi卫衣")
+    monkeypatch.setattr(auth, "is_multi_user_mode", lambda: True)
+    monkeypatch.setattr(config, "STORAGE_BACKEND", lambda: "postgres")
+    monkeypatch.setattr(config, "DB_DEDUP_ENABLED", lambda: True)
+    monkeypatch.setattr(config, "JSONL_FALLBACK_ON_DB_ERROR", lambda: True)
+    monkeypatch.setattr(storage, "get_storage", lambda: (_ for _ in ()).throw(RuntimeError("storage unavailable")))
+
+    result = asyncio.run(utils.save_to_jsonl(_record("123456789"), "mardi卫衣", return_meta=True))
+
+    assert result["saved"] is False
+    assert result["backend"] == "storage"
+    assert not (tmp_path / "jsonl").exists()

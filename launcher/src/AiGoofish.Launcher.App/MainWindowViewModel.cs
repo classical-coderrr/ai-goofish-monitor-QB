@@ -454,7 +454,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged, IAsyncDisposab
         !_webPortIntentUnresolved && !_webPortRefreshFailed &&
         _coordinator?.Snapshot.State is LauncherState.Running && _realHost is not null;
 
-    public bool CanUpgradeSchema => CanCreateBusinessBackup && _realHost?.CurrentSchemaVersion == 1;
+    public bool CanUpgradeSchema => CanCreateBusinessBackup && (_realHost?.CurrentSchemaVersion is 1 or 2);
 
     public bool CanRestoreBusinessBackup =>
         !_isSimulation && _bundle is not null && !_restoreInFlight && !_backupInFlight && !_shutdownInProgress &&
@@ -921,7 +921,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged, IAsyncDisposab
             await SetBusinessHostReadyAsync(false);
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
-                PhaseMessage = "正在停写、备份并升级到 schema v2；完成前不要关闭 Launcher。";
+                PhaseMessage = "正在停写、备份并升级数据库；完成前不要关闭 Launcher。";
                 OnPropertyChanged(nameof(CanCreateBusinessBackup));
                 OnPropertyChanged(nameof(CanUpgradeSchema));
             });

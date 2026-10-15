@@ -62,7 +62,7 @@ def provision(pgdata: str, instance_id: str, *, environ=None, seed_root: Path | 
     environment = os.environ if environ is None else environ
     connection = None
     try:
-        if type(schema_version) is not int or schema_version not in (1, 2):
+        if type(schema_version) is not int or schema_version not in (1, 2, 3):
             raise ProvisionError("unsupported schema version for new instance")
         data_root, identifier = _owned_marker(pgdata, instance_id)
         target = validate_database_target(environment.get(ADMIN_DSN_ENV, ""), environ=environment)
@@ -126,7 +126,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Provision a new Launcher-owned PostgreSQL instance")
     parser.add_argument("--pgdata", required=True)
     parser.add_argument("--instance-id", required=True)
-    parser.add_argument("--schema-version", type=int, choices=(1, 2), default=1)
+    parser.add_argument("--schema-version", type=int, choices=(1, 2, 3), default=1)
     args = parser.parse_args(argv)
     try:
         program_root = Path(__file__).resolve().parents[2]

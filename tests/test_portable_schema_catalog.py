@@ -5,6 +5,7 @@ import unittest
 from src.portable.schema import _application_table_names, _portable_metadata
 from src.portable.schema_catalog import (
     V1_FINGERPRINT, V1_INDEXES, V1_TABLE_COLUMNS, V1_TABLES, V2_BUSINESS_TABLES, V2_FINGERPRINT, V2_TABLES,
+    V3_FINGERPRINT, V3_TABLES,
     expected_tables,
 )
 from src.storage.models import Base
@@ -28,12 +29,16 @@ class PortableSchemaCatalogTests(unittest.TestCase):
     def test_versions_have_distinct_exact_table_sets(self):
         self.assertEqual(expected_tables(1), V1_TABLES)
         self.assertEqual(expected_tables(2), V2_TABLES)
+        self.assertEqual(expected_tables(3), V3_TABLES)
         self.assertEqual(V2_TABLES - V1_TABLES, V2_BUSINESS_TABLES | {"app_schema_migrations"})
+        self.assertEqual(V3_TABLES - V2_TABLES, {"processed_items"})
         with self.assertRaises(ValueError):
-            expected_tables(3)
+            expected_tables(4)
         self.assertEqual(len(V1_FINGERPRINT), 64)
         self.assertEqual(len(V2_FINGERPRINT), 64)
         self.assertNotEqual(V1_FINGERPRINT, V2_FINGERPRINT)
+        self.assertEqual(len(V3_FINGERPRINT), 64)
+        self.assertNotEqual(V2_FINGERPRINT, V3_FINGERPRINT)
 
     def test_v2_ddl_is_fixed_and_does_not_cascade_task_deletion(self):
         self.assertEqual(MIGRATION_ID, "002_upstream_features")

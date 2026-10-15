@@ -578,7 +578,7 @@ def plan_bundle(release_id: str, source_root: Path = _ROOT, launcher_root: Path 
         "release_status": "preview-integration",
         "release_id": release_id,
         "platform": "windows-x64",
-        "app": {"exact_id": app_id, "relative_dir": "app", "version": app_version, "schema_min": 1, "schema_max": 2},
+        "app": {"exact_id": app_id, "relative_dir": "app", "version": app_version, "schema_min": 1, "schema_max": 3},
         "runtime": {"exact_id": python_id, "relative_dir": "runtime"},
         "browser": {"exact_id": browser_id, "relative_dir": "browsers"},
         "postgres": {"exact_id": postgres_id, "relative_dir": "postgres"},
