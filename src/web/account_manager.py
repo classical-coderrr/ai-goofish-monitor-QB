@@ -32,7 +32,7 @@ SYSTEM_ACCOUNT_FIELDS = {
     "order",
     "cookie_status",
 }
-REQUIRED_COOKIES = ["_m_h5_tk", "_m_h5_tk_enc", "cookie2"]
+LOGIN_COOKIE_NAMES = {"_m_h5_tk", "cookie2", "sgcookie"}
 
 
 class AccountInfo(BaseModel):
@@ -85,14 +85,33 @@ def ensure_state_dir():
     os.makedirs(STATE_DIR, exist_ok=True)
 
 
-def _is_account_expired(cookies: list, current_time: float) -> bool:
+def _detect_cookie_status(cookies: List[Dict[str, Any]], current_time: Optional[float] = None) -> str:
+    """只依据登录 Cookie 判断状态，避免普通 Cookie 过期误报。"""
+    import time
+
     if not cookies:
-        return True
-    for cookie in cookies:
-        expires = cookie.get("expires", 0)
-        if expires > 0 and expires < current_time:
-            return True
-    return False
+        return "expired"
+    if current_time is None:
+        current_time = time.time()
+
+    login_cookies = [cookie for cookie in cookies if isinstance(cookie, dict) and cookie.get("name") in LOGIN_COOKIE_NAMES]
+    if not login_cookies:
+        return "unknown"
+
+    expired_count = 0
+    for cookie in login_cookies:
+        expires = cookie.get("expires")
+        if isinstance(expires, (int, float)) and expires > 0 and expires <= current_time:
+            expired_count += 1
+    if expired_count == len(login_cookies):
+        return "expired"
+    if expired_count:
+        return "unknown"
+    return "valid"
+
+
+def _is_account_expired(cookies: list, current_time: float) -> bool:
+    return _detect_cookie_status(cookies, current_time) == "expired"
 
 
 def _merge_state_payload(target: dict, state_data):
@@ -298,15 +317,6 @@ def _extract_state_payload_from_storage_account(account: Dict[str, Any]) -> Dict
     return _normalize_state_payload(raw_payload, state_data=parsed_state if isinstance(parsed_state, dict) else None)
 
 
-def _detect_cookie_status(cookies: List[Dict[str, Any]]) -> str:
-    import time
-
-    current_time = time.time()
-    if not cookies:
-        return "expired"
-    return "expired" if _is_account_expired(cookies, current_time) else "valid"
-
-
 def _map_storage_account_to_info(account: Dict[str, Any], index: int) -> AccountInfo:
     cookies = _parse_cookies(account.get("cookies"))
     return AccountInfo(
@@ -410,10 +420,7 @@ async def list_accounts(request: Request) -> List[AccountInfo]:
             name = filename[:-5]
             try:
                 data = await read_account_file(name)
-                cookie_status = data.get("cookie_status", "unknown")
-                if cookie_status == "unknown":
-                    cookies = data.get("cookies", [])
-                    cookie_status = "expired" if _is_account_expired(cookies, current_time) else "valid"
+                cookie_status = _detect_cookie_status(data.get("cookies", []), current_time)
                 accounts.append(AccountInfo(
                     name=name,
                     display_name=data.get("display_name", name),
@@ -662,29 +669,16 @@ async def test_account_cookie(name: str, request: Request):
         cookies = data.get("cookies", [])
 
     if not cookies:
-        return {"valid": False, "message": f"账号 '{name}' 没有Cookie数据"}
+        return {"valid": False, "status": "expired", "message": f"账号 '{name}' 没有Cookie数据"}
 
     import time
     current_time = time.time()
-    found_cookies = set()
-    expired_cookies = []
-
-    for cookie in cookies:
-        cookie_name = cookie.get("name", "")
-        if cookie_name in REQUIRED_COOKIES:
-            found_cookies.add(cookie_name)
-            expires = cookie.get("expires", 0)
-            if expires > 0 and expires < current_time:
-                expired_cookies.append(cookie_name)
-
-    if expired_cookies:
-        return {"valid": False, "message": f"账号 '{name}' 的以下Cookie已过期: {', '.join(expired_cookies)}"}
-
-    missing = set(REQUIRED_COOKIES) - found_cookies
-    if missing:
-        return {"valid": False, "message": f"账号 '{name}' 缺少关键Cookie: {', '.join(missing)}"}
-
-    return {"valid": True, "message": f"账号 '{name}' 的Cookie看起来有效"}
+    status = _detect_cookie_status(cookies, current_time)
+    if status == "expired":
+        return {"valid": False, "status": status, "message": f"账号 '{name}' 的登录Cookie已过期"}
+    if status == "unknown":
+        return {"valid": False, "status": status, "message": f"账号 '{name}' 的登录Cookie状态无法确定，请检查账号登录状态"}
+    return {"valid": True, "status": status, "message": f"账号 '{name}' 的登录Cookie看起来有效"}
 
 
 def generate_unique_account_name(base_name: str) -> str:
@@ -957,7 +951,7 @@ async def get_next_available_account(current_account: str, user_id: Optional[str
                 last_used_at=data.get("last_used_at"),
                 is_active=(name == active_account),
                 risk_control_count=data.get("risk_control_count", 0),
-                cookie_status="expired" if _is_account_expired(data.get("cookies", []), current_time) else "valid",
+                cookie_status=_detect_cookie_status(data.get("cookies", []), current_time),
                 order=data.get("order"),
             ))
         except Exception:
