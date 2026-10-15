@@ -62,6 +62,7 @@ docs/
 !/docs/RELEASE_1.1.0.0-beta.md
 !/docs/UPSTREAM_UPGRADE_PLAN.md
 !/docs/PROMPT_WORKFLOW.md
+!/docs/MENDAO_QUERY_DEMO.md
 
 
 # 忽略gitignore和dockerignore文件本身

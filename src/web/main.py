@@ -32,6 +32,7 @@ from src.web.ai_manager import router as ai_router
 from src.web.prompt_workflow_api import router as workflow_router, startup_workflows, shutdown_workflows
 from src.web.account_manager import router as account_router
 from src.web.bayes_api import router as bayes_router
+from src.web.mendao_query import router as mendao_query_router
 from src.web.user_manager import router as user_router, groups_router
 from src.web.auth import is_multi_user_mode
 from src.portable.launcher_pairing import router as launcher_pairing_router
@@ -509,6 +510,7 @@ app.include_router(ai_router)
 app.include_router(workflow_router)
 app.include_router(account_router)
 app.include_router(bayes_router)
+app.include_router(mendao_query_router)
 app.include_router(user_router)
 app.include_router(groups_router)
 app.include_router(launcher_pairing_router)
