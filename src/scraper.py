@@ -1065,7 +1065,7 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
         new_publish_option = ''
     expected_publish_days = PUBLISH_AGE_LIMITS_DAYS.get(new_publish_option) if new_publish_option else None
     raw_price_sort_order = str(task_config.get("price_sort_order") or "").strip().lower()
-    price_sort_order = "asc" if raw_price_sort_order == "asc" else "desc"
+    price_sort_order = raw_price_sort_order if raw_price_sort_order in {"asc", "desc", "default"} else "desc"
     region_filter = (task_config.get('region') or '').strip()
 
     processed_item_count = 0
@@ -1674,8 +1674,10 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                     print(f"LOG: 应用区域筛选 '{region_filter}' 失败: {e}")
 
             price_sort_target_label = "价格从低到高" if price_sort_order == "asc" else "价格从高到低"
-            price_sort_retry = 3
+            price_sort_retry = 0 if price_sort_order == "default" else 3
             price_sort_applied = False
+            if price_sort_order == "default":
+                log_time("保留当前搜索结果顺序，跳过价格排序操作。", task_name=task_name)
             price_sort_last_stage = "init"
             price_sort_last_ui_text = ""
             price_sort_last_detail = ""
@@ -2164,7 +2166,7 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                         task_name=task_name,
                     )
 
-            if not price_sort_applied:
+            if price_sort_order != "default" and not price_sort_applied:
                 reason_message = (
                     f"target={price_sort_order} stage={price_sort_last_stage} retries={price_sort_retry} "
                     f"last_ui={price_sort_last_ui_text or 'n/a'} detail={price_sort_last_detail or 'n/a'}"
