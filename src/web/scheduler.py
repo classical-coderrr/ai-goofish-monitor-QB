@@ -209,6 +209,19 @@ async def run_single_task(
     runtime_config_path = None
     process_key = _make_process_key(task_id, task_name, owner_id)
 
+    existing_process = fetcher_processes.get(process_key)
+    if existing_process is not None and existing_process.returncode is None:
+        logger.info(
+            f"任务仍在运行，跳过重复的定时触发: task_name={task_name}",
+            extra={
+                "event": "scheduled_task_skipped_running",
+                "task_id": str(task_id),
+                "task_name": task_name,
+                "owner_id": owner_id,
+            },
+        )
+        return
+
     try:
         log_dir = (
             str(_portable_runtime_paths.data_path("logs"))

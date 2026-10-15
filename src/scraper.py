@@ -5,7 +5,7 @@ import random
 import hashlib
 import re
 from datetime import datetime
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlparse
 from typing import Optional, Dict, Any, List, Tuple
 
 from playwright.async_api import (
@@ -700,6 +700,131 @@ def record_risk_control(account_name: Optional[str], reason: str, task_name: Opt
         print(f"LOG: 记录风控次数失败: {e}")
 
 
+async def _wait_for_manual_risk_verification(
+    playwright, source_context, source_page, launch_kwargs: dict,
+    context_kwargs: dict, init_script: str, task_name: Optional[str],
+    headless_mode: bool,
+) -> Optional[dict]:
+    """风控时暂停抓取，打开同账号的可见浏览器供人工验证。"""
+    task_label = task_name or ""
+    log_time(
+        "检测到风控，抓取任务已暂停。正在打开同账号的浏览器窗口，请完成人工验证后关闭窗口。",
+        task_name=task_label, level="warning",
+    )
+    if not headless_mode:
+        try:
+            if not source_page.is_closed():
+                await source_page.wait_for_event("close", timeout=0)
+        except Exception as e:
+            log_time(f"等待关闭验证页面时发生异常: {e}", task_name=task_label, level="warning")
+        return None
+
+    try:
+        current_state = await source_context.storage_state()
+        source_url = source_page.url
+        parsed_url = urlparse(source_url)
+        host = parsed_url.hostname
+        target_url = (
+            source_url if parsed_url.scheme == "https"
+            and host and (host == "goofish.com" or host.endswith(".goofish.com"))
+            else "https://www.goofish.com/"
+        )
+        visible_browser = await playwright.chromium.launch(headless=False, **launch_kwargs)
+    except Exception as e:
+        log_time(f"启动人工验证窗口失败: {e}", task_name=task_label, level="error")
+        return None
+
+    latest_state = current_state
+    try:
+        visible_context = await visible_browser.new_context(
+            storage_state=current_state, **context_kwargs
+        )
+        await visible_context.add_init_script(init_script)
+        visible_page = await visible_context.new_page()
+        try:
+            await visible_page.goto(target_url, wait_until="domcontentloaded", timeout=30000)
+        except Exception as e:
+            log_time(
+                f"验证窗口打开页面失败，可在窗口中手动访问: {e}",
+                task_name=task_label, level="warning",
+            )
+        while any(not page.is_closed() for page in visible_context.pages):
+            try:
+                latest_state = await visible_context.storage_state()
+            except Exception as e:
+                log_time(f"读取人工验证会话失败: {e}", task_name=task_label, level="warning")
+                break
+            await asyncio.sleep(1)
+        try:
+            latest_state = await visible_context.storage_state()
+        except Exception:
+            pass  # 窗口关闭过程中读取失败时，保留轮询阶段取得的最后一份会话。
+    except Exception as e:
+        log_time(f"人工验证窗口运行失败: {e}", task_name=task_label, level="error")
+    finally:
+        try:
+            await visible_browser.close()
+        except Exception as e:
+            log_time(f"关闭人工验证浏览器失败: {e}", task_name=task_label, level="warning")
+    return latest_state
+
+
+def _save_manual_verification_cookies(
+    verified_state: Optional[dict], original_snapshot: Optional[dict],
+    owner_id: Optional[str], account_id: Optional[str], owner_storage,
+    state_file_path: Optional[str], task_name: Optional[str],
+) -> None:
+    """仅在同一账号的有效 Cookie 发生变化时写回登录状态。"""
+    if not isinstance(verified_state, dict):
+        return
+    task_label = task_name or ""
+    try:
+        cookies = _filter_cookies_for_state(verified_state.get("cookies", []))
+        if not _is_cookie_valid_for_task(cookies, datetime.now().timestamp()):
+            log_time(
+                "验证窗口未取得有效登录 Cookie，原账号状态保持不变。",
+                task_name=task_label, level="warning",
+            )
+            return
+        previous = _filter_cookies_for_state((original_snapshot or {}).get("cookies", []))
+        if _cookie_fingerprint(cookies) == _cookie_fingerprint(previous):
+            log_time(
+                "验证后的 Cookie 没有变化；如验证仍未完成，请确认账号后重新登录。",
+                task_name=task_label,
+            )
+            return
+        if owner_id and account_id and owner_storage is not None:
+            accounts = owner_storage.get_user_platform_accounts(owner_id) or []
+            account = next(
+                (item for item in accounts if str(item.get("id")) == str(account_id)),
+                None,
+            )
+            if account is None:
+                raise RuntimeError("原账号已不存在，拒绝写入验证会话")
+            snapshot = _parse_storage_account_snapshot(account)
+            snapshot["cookies"] = cookies
+            saved = owner_storage.update_platform_account_cookies(
+                str(account_id), owner_id, json.dumps(snapshot, ensure_ascii=False),
+            )
+            if not saved:
+                raise RuntimeError("数据库未确认账号会话已保存")
+        elif state_file_path:
+            snapshot = _load_account_state(state_file_path)
+            if not snapshot:
+                raise RuntimeError("原账号状态文件不存在，拒绝覆盖")
+            snapshot["cookies"] = cookies
+            if not _save_account_state(state_file_path, snapshot):
+                raise RuntimeError("账号状态文件写入失败")
+        else:
+            raise RuntimeError("缺少账号保存信息，拒绝写入验证会话")
+        log_time(
+            "人工验证后的 Cookie 已保存到原账号，后续任务仍会使用原无头模式。",
+            task_name=task_label,
+        )
+    except Exception as e:
+        log_time(f"保存人工验证会话失败: {e}", task_name=task_label, level="error")
+
+
 async def fetch_user_profile(context, user_id: str) -> dict:
     """
     【新版】访问指定用户的个人主页，按顺序采集其摘要信息、商品列表和最多80条评价。
@@ -1121,22 +1246,21 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
             '--disable-features=IsolateOrigins,site-per-process'
         ]
 
+        launch_kwargs = {"args": launch_args}
         portable_browser = portable_browser_executable()
         if portable_browser is not None:
-            browser = await p.chromium.launch(
-                headless=RUN_HEADLESS(), executable_path=str(portable_browser), args=launch_args
-            )
+            launch_kwargs["executable_path"] = str(portable_browser)
         elif LOGIN_IS_EDGE():
-            browser = await p.chromium.launch(headless=RUN_HEADLESS(), channel="msedge", args=launch_args)
-        else:
-            if RUNNING_IN_DOCKER():
-                browser = await p.chromium.launch(headless=RUN_HEADLESS(), args=launch_args)
-            else:
-                browser = await p.chromium.launch(headless=RUN_HEADLESS(), channel="chrome", args=launch_args)
+            launch_kwargs["channel"] = "msedge"
+        elif not RUNNING_IN_DOCKER():
+            launch_kwargs["channel"] = "chrome"
+        headless_mode = RUN_HEADLESS()
+        browser = await p.chromium.launch(headless=headless_mode, **launch_kwargs)
 
         # 确定要使用的账号快照（多用户模式优先走存储层，本地模式走 state 文件）
         state_file_path: Optional[str] = None
         snapshot_data = None
+        selected_account_data = None
         current_account_name = None
         current_time = datetime.now().timestamp()
         owner_storage = None
@@ -1355,6 +1479,17 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
         page = await context.new_page()
         desktop_context_retry_used = False
 
+        async def _handle_manual_verification(challenge_page):
+            verified_state = await _wait_for_manual_risk_verification(
+                p, context, challenge_page, launch_kwargs, context_kwargs,
+                init_script, task_name, headless_mode,
+            )
+            _save_manual_verification_cookies(
+                verified_state, snapshot_data, owner_id,
+                str(selected_account_data.get("id")) if selected_account_data else None,
+                owner_storage, state_file_path, task_name,
+            )
+
         try:
             # 步骤 0 - 模拟真实用户：先访问首页（重要的访问策略适配措施）
             log_time("步骤 0 - 模拟真实用户访问首页...", task_name=task_name)
@@ -1446,7 +1581,7 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                 print("==================================================")
                 end_reason = "RISK_CONTROL:BAXIA_DIALOG"
                 record_risk_control(current_account_name, "BAXIA_DIALOG", task_name)
-                await browser.close()
+                await _handle_manual_verification(page)
                 return processed_item_count, recommended_item_count, end_reason
             except PlaywrightTimeoutError:
                 # 2秒内弹窗未出现，这是正常情况，继续执行
@@ -1461,7 +1596,7 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                 print("==================================================")
                 end_reason = "RISK_CONTROL:MIDDLEWARE_WIDGET"
                 record_risk_control(current_account_name, "MIDDLEWARE_WIDGET", task_name)
-                await browser.close()
+                await _handle_manual_verification(page)
                 return processed_item_count, recommended_item_count, end_reason
             except PlaywrightTimeoutError:
                 # 2秒内弹窗未出现，这是正常情况，继续执行
@@ -2662,9 +2797,14 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                             return detail
                         except PrefilterRiskControl:
                             risk_detected = True
+                            await _handle_manual_verification(image_page)
                             raise
                         finally:
-                            await image_page.close()
+                            try:
+                                if not image_page.is_closed():
+                                    await image_page.close()
+                            except Exception as e:
+                                log_time(f"关闭图片预筛页面失败: {e}", task_name=task_name, level="warning")
                             if not risk_detected:
                                 if current_account_name and state_file_path:
                                     cookie_fingerprint = await refresh_account_cookies(
@@ -2763,7 +2903,6 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                         except PrefilterRiskControl:
                             end_reason = "RISK_CONTROL:FAIL_SYS_USER_VALIDATE"
                             record_risk_control(current_account_name, "FAIL_SYS_USER_VALIDATE", task_name)
-                            await browser.close()
                             return processed_item_count, recommended_item_count, end_reason
                         except DedupCheckError as e:
                             log_time(f"图片预筛前去重检查失败，停止任务: {e}", task_name=task_name, level="error")
@@ -2829,8 +2968,9 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                                 end_reason = "RISK_CONTROL:FAIL_SYS_USER_VALIDATE"
                                 record_risk_control(current_account_name, "FAIL_SYS_USER_VALIDATE", task_name)
                                 if detail_page is not None:
-                                    await detail_page.close()
-                                await browser.close()
+                                    await _handle_manual_verification(detail_page)
+                                else:
+                                    await _handle_manual_verification(page)
                                 return processed_item_count, recommended_item_count, end_reason
 
 
@@ -3116,7 +3256,11 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                         print(f"   错误: 处理商品详情时发生未知错误: {e}")
                     finally:
                         if detail_page is not None:
-                            await detail_page.close()
+                            try:
+                                if not detail_page.is_closed():
+                                    await detail_page.close()
+                            except Exception as e:
+                                log_time(f"关闭商品详情页面失败: {e}", task_name=task_name, level="warning")
                         # --- 修改: 增加关闭页面后的短暂整理时间 ---
                         await random_sleep(2, 4) # 原来是 (1, 2.5)
 
@@ -3135,11 +3279,17 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
             print(f"\n公开信息浏览过程中发生未知错误: {e}")
             end_reason = f"操作终止-结束原因：公开信息浏览过程中发生未知错误: {e}"
         finally:
-            log_time("任务执行完毕，浏览器将在5秒后自动关闭...", task_name=task_name)
-            await asyncio.sleep(5)
-            if debug_limit:
-                input("按回车键关闭浏览器...")
-            await browser.close()
+            if end_reason.startswith("RISK_CONTROL"):
+                log_time("人工验证流程已结束，正在结束任务...", task_name=task_name)
+            else:
+                log_time("任务执行完毕，浏览器将在5秒后自动关闭...", task_name=task_name)
+                await asyncio.sleep(5)
+                if debug_limit:
+                    input("按回车键关闭浏览器...")
+            try:
+                await browser.close()
+            except Exception as e:
+                log_time(f"关闭监控浏览器失败: {e}", task_name=task_name, level="warning")
 
     # 保存最终的任务统计数据（无论是否处理了商品）
     save_task_stats(task_name, processed_item_count, recommended_item_count)
