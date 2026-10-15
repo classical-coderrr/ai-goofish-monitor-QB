@@ -37,32 +37,40 @@ try {
     if (-not (Test-Path -LiteralPath $pgCtlPath -PathType Leaf)) {
         throw 'The PostgreSQL runtime is missing from .tmp/dependencies/portable-pg.'
     }
-    if ([string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {
-        throw '当前进程未设置 LOCALAPPDATA，无法定位现有 PostgreSQL 数据目录。'
-    }
-    $standardDataPath = Join-Path $env:LOCALAPPDATA 'ai-goofish-monitor-QB\postgresql\17\data'
-    $dataPath = $standardDataPath
-    if (-not [IO.Directory]::Exists($standardDataPath)) {
-        $packagesRoot = Join-Path $env:LOCALAPPDATA 'Packages'
-        $packageDataCandidates = @()
-        if ([IO.Directory]::Exists($packagesRoot)) {
-            foreach ($packageDirectory in [IO.Directory]::EnumerateDirectories($packagesRoot, 'OpenAI.Codex_*')) {
-                $candidate = Join-Path $packageDirectory 'LocalCache\Local\ai-goofish-monitor-QB\postgresql\17\data'
-                $candidateVersionPath = Join-Path $candidate 'PG_VERSION'
-                if ([IO.Directory]::Exists($candidate) -and [IO.File]::Exists($candidateVersionPath) -and
-                    ([IO.File]::ReadAllText($candidateVersionPath, [Text.Encoding]::ASCII).Trim() -eq '17')) {
-                    $packageDataCandidates += $candidate
+    $configuredDataPath = Read-DotEnvValue 'POSTGRES_DATA_DIR'
+    if (-not [string]::IsNullOrWhiteSpace($configuredDataPath)) {
+        if (-not [IO.Path]::IsPathRooted($configuredDataPath)) {
+            throw 'POSTGRES_DATA_DIR 必须是绝对路径。'
+        }
+        $dataPath = [IO.Path]::GetFullPath($configuredDataPath)
+    } else {
+        if ([string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {
+            throw '当前进程未设置 LOCALAPPDATA，无法定位现有 PostgreSQL 数据目录。'
+        }
+        $standardDataPath = Join-Path $env:LOCALAPPDATA 'ai-goofish-monitor-QB\postgresql\17\data'
+        $dataPath = $standardDataPath
+        if (-not [IO.Directory]::Exists($standardDataPath)) {
+            $packagesRoot = Join-Path $env:LOCALAPPDATA 'Packages'
+            $packageDataCandidates = @()
+            if ([IO.Directory]::Exists($packagesRoot)) {
+                foreach ($packageDirectory in [IO.Directory]::EnumerateDirectories($packagesRoot, 'OpenAI.Codex_*')) {
+                    $candidate = Join-Path $packageDirectory 'LocalCache\Local\ai-goofish-monitor-QB\postgresql\17\data'
+                    $candidateVersionPath = Join-Path $candidate 'PG_VERSION'
+                    if ([IO.Directory]::Exists($candidate) -and [IO.File]::Exists($candidateVersionPath) -and
+                        ([IO.File]::ReadAllText($candidateVersionPath, [Text.Encoding]::ASCII).Trim() -eq '17')) {
+                        $packageDataCandidates += $candidate
+                    }
                 }
             }
-        }
 
-        if ($packageDataCandidates.Count -eq 1) {
-            $dataPath = $packageDataCandidates[0]
-            Write-Host "已从 Codex 应用缓存定位到 PostgreSQL 17 数据目录：$dataPath"
-        } elseif ($packageDataCandidates.Count -gt 1) {
-            throw "Codex 应用缓存中发现多个 PostgreSQL 17 数据目录，拒绝自动选择：$($packageDataCandidates -join '; ')"
-        } else {
-            throw "未找到 PostgreSQL 17 数据目录。已检查标准路径 $standardDataPath 及 Codex 应用缓存；不会自动初始化。"
+            if ($packageDataCandidates.Count -eq 1) {
+                $dataPath = $packageDataCandidates[0]
+                Write-Host "已从 Codex 应用缓存定位到 PostgreSQL 17 数据目录：$dataPath"
+            } elseif ($packageDataCandidates.Count -gt 1) {
+                throw "Codex 应用缓存中发现多个 PostgreSQL 17 数据目录，拒绝自动选择：$($packageDataCandidates -join '; ')"
+            } else {
+                throw "未找到 PostgreSQL 17 数据目录。已检查标准路径 $standardDataPath 及 Codex 应用缓存；不会自动初始化。"
+            }
         }
     }
     $runAs = [Security.Principal.WindowsIdentity]::GetCurrent().Name
