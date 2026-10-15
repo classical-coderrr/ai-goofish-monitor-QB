@@ -34,7 +34,7 @@ def _normalize_price_sort_order(
     if value is None:
         return default
     normalized = str(value).strip().lower()
-    if normalized in {"asc", "desc"}:
+    if normalized in {"asc", "desc", "default"}:
         return normalized
     return default
 
@@ -50,7 +50,7 @@ class Task(VisualFilterSettings):
     personal_only: bool
     min_price: Optional[Union[str, int, float]] = None
     max_price: Optional[Union[str, int, float]] = None
-    price_sort_order: str = Field("desc", pattern="^(asc|desc)$")
+    price_sort_order: str = Field("desc", pattern="^(asc|desc|default)$")
     cron: Optional[str] = None
     ai_prompt_base_file: str
     ai_prompt_criteria_file: str
@@ -89,7 +89,7 @@ class TaskUpdate(VisualFilterSettings):
     personal_only: Optional[bool] = None
     min_price: Optional[Union[str, int, float]] = None
     max_price: Optional[Union[str, int, float]] = None
-    price_sort_order: Optional[str] = Field(None, pattern="^(asc|desc)$")
+    price_sort_order: Optional[str] = Field(None, pattern="^(asc|desc|default)$")
     cron: Optional[str] = None
     ai_prompt_base_file: Optional[str] = None
     ai_prompt_criteria_file: Optional[str] = None
@@ -124,7 +124,7 @@ class TaskGenerateRequest(VisualFilterSettings):
     personal_only: bool = True
     min_price: Optional[str] = None
     max_price: Optional[str] = None
-    price_sort_order: str = Field("desc", pattern="^(asc|desc)$")
+    price_sort_order: str = Field("desc", pattern="^(asc|desc|default)$")
     max_pages: int = 3
     cron: Optional[str] = None
     bayes_profile: Optional[str] = "bayes_v1"
@@ -154,7 +154,7 @@ class TaskGenerateRequestWithReference(VisualFilterSettings):
     personal_only: bool = True
     min_price: Optional[str] = None
     max_price: Optional[str] = None
-    price_sort_order: str = Field("desc", pattern="^(asc|desc)$")
+    price_sort_order: str = Field("desc", pattern="^(asc|desc|default)$")
     max_pages: int = 3
     cron: Optional[str] = None
     reference_file: Optional[str] = None

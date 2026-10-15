@@ -1456,7 +1456,7 @@ function renderTasksTable(tasks) {
     const tableBody = tasks.map(task => {
         const isRunning = task.is_running === true;
         const isGeneratingAI = task.generating_ai_criteria === true;
-        const priceSortOrder = task.price_sort_order === 'asc' ? 'asc' : 'desc';
+        const priceSortOrder = ['asc', 'desc', 'default'].includes(task.price_sort_order) ? task.price_sort_order : 'desc';
         let statusBadge;
         if (isGeneratingAI) {
             statusBadge = `<span class="status-badge status-generating" style="background-color: orange;">生成中</span>`;
@@ -1521,6 +1521,8 @@ function renderTasksTable(tasks) {
         }
         if (priceSortOrder === 'asc') {
             filterTagsList.push({ text: '价格从低到高', active: true });
+        } else if (priceSortOrder === 'default') {
+            filterTagsList.push({ text: '默认排序', active: true });
         }
         if (task.region) {
             filterTagsList.push({ text: task.region, active: true, title: task.region });
@@ -1631,6 +1633,7 @@ function renderTasksTable(tasks) {
                                 <div class="filter-field inline-field">
                                     <span class="filter-label">价格排序</span>
                                     <select class="filter-price-sort-order">
+                                        <option value="default" ${priceSortOrder === 'default' ? 'selected' : ''}>默认排序</option>
                                         <option value="desc" ${priceSortOrder === 'desc' ? 'selected' : ''}>价格从高到低</option>
                                         <option value="asc" ${priceSortOrder === 'asc' ? 'selected' : ''}>价格从低到高</option>
                                     </select>
@@ -1775,6 +1778,7 @@ function renderTasksTable(tasks) {
                                 <div class="filter-field inline-field">
                                     <span class="filter-label">价格排序</span>
                                     <select class="filter-price-sort-order">
+                                        <option value="default" ${priceSortOrder === 'default' ? 'selected' : ''}>默认排序</option>
                                         <option value="desc" ${priceSortOrder === 'desc' ? 'selected' : ''}>价格从高到低</option>
                                         <option value="asc" ${priceSortOrder === 'asc' ? 'selected' : ''}>价格从低到高</option>
                                     </select>

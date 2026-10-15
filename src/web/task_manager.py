@@ -141,9 +141,9 @@ def _normalize_bayes_profile_value(value: Any) -> str:
 
 
 def _normalize_price_sort_order_value(value: Any, default: str = "desc") -> str:
-    """规范化价格排序字段，仅允许 asc/desc。"""
+    """规范化价格排序字段，支持闲鱼默认顺序。"""
     text = str(value or "").strip().lower()
-    if text in {"asc", "desc"}:
+    if text in {"asc", "desc", "default"}:
         return text
     return default
 
