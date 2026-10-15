@@ -5,7 +5,7 @@ import stat
 import tempfile
 from contextlib import asynccontextmanager
 import aiofiles
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Dict, Any, List, Optional
 from fastapi import APIRouter, HTTPException, Request
 
@@ -297,19 +297,35 @@ def _parse_iso_datetime(value: Any) -> Optional[datetime]:
     if text.endswith("Z"):
         text = text[:-1] + "+00:00"
     try:
-        return datetime.fromisoformat(text)
+        parsed = datetime.fromisoformat(text)
+        if parsed.tzinfo is None:
+            parsed = parsed.astimezone()
+        return parsed.astimezone(timezone.utc)
     except ValueError:
         return None
 
 
 def _build_feedback_status_map(owner_id: Optional[str]) -> Dict[str, str]:
-    """构建 item_id -> feedback_status 映射，用于结果卡片回显反馈状态。"""
+    """构建 item_id -> feedback_status 映射，用于结果展示与过滤。"""
     storage = get_storage()
     status_map: Dict[str, str] = {}
     timestamp_map: Dict[str, Optional[datetime]] = {}
 
-    # 兼容历史 profile_version=v1 与当前 bayes_v1
-    for profile_version in ("bayes_v1", "v1"):
+    # 兼容历史 v1、默认 bayes_v1，以及用户选用的其他 Bayes 模型。
+    profile_versions = {"bayes_v1", "v1"}
+    try:
+        for profile in storage.list_bayes_profiles(owner_id=owner_id, include_system=True):
+            version = str(profile.get("version") or "").removesuffix(".json").strip()
+            if version:
+                profile_versions.add(version)
+    except Exception as e:
+        logger.warning(
+            "读取 Bayes 模型列表失败，将仅检查默认反馈样本",
+            extra={"event": "result_feedback_profiles_load_failed", "owner_id": owner_id},
+            exc_info=e,
+        )
+
+    for profile_version in sorted(profile_versions):
         try:
             samples = storage.get_bayes_samples(
                 profile_version=profile_version,
@@ -354,14 +370,17 @@ def _build_feedback_status_map(owner_id: Optional[str]) -> Dict[str, str]:
 
 
 def _attach_feedback_status(records: List[Dict[str, Any]], status_map: Dict[str, str]) -> List[Dict[str, Any]]:
-    """将反馈状态附加到结果记录。"""
+    """将反馈状态附加到结果记录，与结果卡片使用相同的商品 ID。"""
     if not records:
         return records
 
     for record in records:
         if not isinstance(record, dict):
             continue
-        item_id = _extract_item_id(record)
+        info = record.get(PRODUCT_KEY) or {}
+        item_id = _extract_item_id(record) or str(
+            info.get("item_id") or info.get("id") or record.get("item_id") or ""
+        ).strip()
         record["feedback_status"] = status_map.get(item_id, "") if item_id else ""
 
     return records
@@ -705,15 +724,16 @@ async def get_result_file_content(
             self.ai_criteria = ai_criteria
             self.manual_keyword = manual_keyword
 
+    feedback_status_map = _build_feedback_status_map(owner_id=owner_id)
     filtered_results = [record for record in results if _matches_filters(record, _Filters())]
+    _attach_feedback_status(filtered_results, feedback_status_map)
+    filtered_results = [record for record in filtered_results if record.get("feedback_status") != "untrusted"]
     _sort_results(filtered_results, sort_by, sort_order)
 
     total_items = len(filtered_results)
     start = max(0, (page - 1) * limit)
     end = start + max(1, limit)
     paginated_results = filtered_results[start:end]
-    feedback_status_map = _build_feedback_status_map(owner_id=owner_id)
-    _attach_feedback_status(paginated_results, feedback_status_map)
 
     return {
         "total_items": total_items,

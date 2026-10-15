@@ -174,24 +174,6 @@ if !errorlevel! neq 0 (
 echo 所有依赖安装完成
 echo.
 
-rem 数据库模式检查与初始化
-if /i "!STORAGE_BACKEND!"=="postgres" (
-    echo 正在检查 PostgreSQL 数据库状态...
-    python -c "from src.config import STORAGE_BACKEND; from src.storage import get_storage; s=get_storage(); exit(0 if STORAGE_BACKEND().lower()=='postgres' and s.__class__.__name__=='PostgresAdapter' else 1)" >nul 2>&1
-    if !errorlevel! neq 0 (
-        echo [提示] 正在初始化数据库表...
-        python -m src.storage.migration --create-tables-only >nul 2>&1
-        if !errorlevel! equ 0 (
-            echo [成功] 数据库表初始化完成
-        ) else (
-            echo [警告] 数据库初始化失败，请检查配置后在Web界面重试
-        )
-    ) else (
-        echo [成功] 数据库连接正常
-    )
-    echo.
-)
-
 rem 读取端口
 set "SERVER_PORT=8000"
 if exist ".env" (
@@ -233,10 +215,20 @@ echo.
 echo 按下 Ctrl+C 停止服务
 echo.
 
-python -u web_server.py
+if /i "!STORAGE_BACKEND!"=="postgres" (
+    echo 正在根据配置检查并启动本机 PostgreSQL...
+    set "GOOFISH_REPO_ROOT=%CD%"
+    set "GOOFISH_PYTHON_EXE=%CD%\venv\Scripts\python.exe"
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "& ([ScriptBlock]::Create([IO.File]::ReadAllText((Join-Path $env:GOOFISH_REPO_ROOT 'scripts\run_web_server_with_postgres.ps1'), [Text.Encoding]::UTF8))) -RepoRoot $env:GOOFISH_REPO_ROOT -PythonExecutable $env:GOOFISH_PYTHON_EXE"
+    set "RUN_EXIT_CODE=!ERRORLEVEL!"
+    if not "!RUN_EXIT_CODE!"=="0" echo [提示] 数据库或Web服务已退出，请查看上方诊断信息。
+) else (
+    python -u web_server.py
+    set "RUN_EXIT_CODE=!ERRORLEVEL!"
+)
 
 pause
-goto :eof
+exit /b !RUN_EXIT_CODE!
 
 rem =====================================
 rem 子程序：同步 STORAGE_BACKEND 到 .env

@@ -155,28 +155,6 @@ async function initializeResultsView() {
         };
     };
 
-    const updateCardFeedbackVisualState = (card, feedbackType) => {
-        if (!card) return;
-        const trustedBtn = card.querySelector('.overlay-trusted-btn');
-        const untrustedBtn = card.querySelector('.overlay-untrusted-btn');
-        const isTrusted = feedbackType === 'trusted';
-        card.dataset.feedbackStatus = feedbackType;
-        if (trustedBtn) {
-            trustedBtn.classList.toggle('is-active', isTrusted);
-            const tIcon = trustedBtn.querySelector('.fb-icon');
-            const tText = trustedBtn.querySelector('.fb-text');
-            if (tIcon) tIcon.textContent = isTrusted ? '✅' : '👍';
-            if (tText) tText.textContent = isTrusted ? '已可信' : '可信';
-        }
-        if (untrustedBtn) {
-            untrustedBtn.classList.toggle('is-active', !isTrusted);
-            const uIcon = untrustedBtn.querySelector('.fb-icon');
-            const uText = untrustedBtn.querySelector('.fb-text');
-            if (uIcon) uIcon.textContent = !isTrusted ? '⛔' : '👎';
-            if (uText) uText.textContent = !isTrusted ? '已不可信' : '不可信';
-        }
-    };
-
     const fileData = await fetchResultFiles();
     if (fileData && fileData.files && fileData.files.length > 0) {
         const lastSelectedFile = localStorage.getItem('lastSelectedResultFile');
@@ -387,7 +365,7 @@ async function initializeResultsView() {
 
             const confirmMessage = feedbackType === 'trusted'
                 ? `确定将选中的 ${feedbacks.length} 条结果标记为可信吗？`
-                : `确定将选中的 ${feedbacks.length} 条结果标记为不可信吗？`;
+                : `确定将选中的 ${feedbacks.length} 条结果标记为不可信吗？标记成功后会从结果查看中移除。`;
             const confirmResult = await Notification.confirm(confirmMessage);
             if (!confirmResult.isConfirmed) {
                 return;
@@ -410,14 +388,14 @@ async function initializeResultsView() {
             const successCount = Number(stats.success || 0);
             const failedCount = Number(stats.failed || 0);
 
-            if (successCount > 0) {
-                selectedCards.forEach(card => updateCardFeedbackVisualState(card, feedbackType));
-            }
-
             checkedBoxes.forEach(checkbox => {
                 checkbox.checked = false;
             });
-            updateSelectionControls();
+            if (successCount > 0) {
+                await fetchAndRenderResults({ force: true });
+            } else {
+                updateSelectionControls();
+            }
 
             if (failedCount > 0) {
                 Notification.warning(`批量反馈完成：成功 ${successCount} 条，失败 ${failedCount} 条`);

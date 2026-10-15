@@ -4,8 +4,10 @@ import json
 from datetime import datetime
 
 from playwright.async_api import async_playwright, TimeoutError as PlaywrightTimeoutError
+from src.config import STORAGE_BACKEND
 from src.logging_config import setup_logging, get_logger
 from src.portable.app_paths import get_portable_runtime_paths, portable_browser_executable
+from src.storage import get_storage
 
 _portable_runtime_paths = get_portable_runtime_paths()
 STATE_DIR = str(_portable_runtime_paths.data_path("state")) if _portable_runtime_paths is not None else "state"
@@ -132,7 +134,27 @@ def _build_account_payload(snapshot_data: dict, display_name: str) -> dict:
     }
 
 def _save_account_file(account_data: dict) -> str:
-    """保存账号文件并返回保存路径。"""
+    """按存储模式保存登录账号，并返回不含凭据的保存位置。"""
+    if STORAGE_BACKEND() == "postgres":
+        owner_id = os.getenv("GOOFISH_LOGIN_OWNER_ID", "").strip()
+        if not owner_id:
+            raise RuntimeError("缺少自动登录账号所属用户，已拒绝保存")
+        storage = get_storage()
+        existing_accounts = storage.get_user_platform_accounts(owner_id)
+        state_data = {
+            key: account_data.get(key)
+            for key in ("cookies", "env", "headers", "page", "storage")
+        }
+        created = storage.save_user_platform_account(owner_id, {
+            "platform": "goofish",
+            "display_name": account_data.get("display_name"),
+            "cookies": json.dumps(state_data, ensure_ascii=False),
+            "risk_control_count": 0,
+            "risk_control_history": [],
+            "is_active": not existing_accounts,
+        })
+        return f"数据库账号 {created['id']}"
+
     ensure_state_dir()
     account_name = generate_unique_account_name()
     account_file_path = os.path.join(STATE_DIR, f"{account_name}.json")

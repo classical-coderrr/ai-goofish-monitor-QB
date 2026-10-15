@@ -119,6 +119,16 @@ MIGRATION_SCOPE = {
             "label": "AI 标准（Prompt 模板）",
             "description": "迁移 requirement/ 与 criteria/ 文本为系统级 AI 标准（owner_id=NULL）。",
         },
+        {
+            "key": "user_api_configs",
+            "label": "AI 与代理设置",
+            "description": "正式迁移时将 .env 的 AI 提供商、Codex CLI 模型选择和代理参数写入当前迁移用户的 PostgreSQL 配置。",
+        },
+        {
+            "key": "user_notification_configs",
+            "label": "企业微信通知设置",
+            "description": "正式迁移时将已配置的企业微信机器人/应用通知设置写入当前迁移用户的 PostgreSQL 私有配置。",
+        },
     ],
     "shared_base_assets": [
         {
@@ -147,16 +157,6 @@ MIGRATION_SCOPE = {
             "key": "other_users_business_data",
             "label": "其他账户业务数据",
             "reason": "本地历史业务数据不会自动分发到其他账户，以保证数据隔离。",
-        },
-        {
-            "key": "user_api_configs",
-            "label": "用户私有 API 配置",
-            "reason": "本地模式主要使用 .env 全局配置，缺少可靠用户归属来源。",
-        },
-        {
-            "key": "user_notification_configs",
-            "label": "用户私有通知配置",
-            "reason": "本地模式主要使用 .env 全局通知配置，缺少可靠用户归属来源。",
         },
         {
             "key": "prompt_files",

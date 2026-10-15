@@ -227,8 +227,11 @@ function initAppInteractions(mainContent) {
             }
 
             updateCardFeedbackVisualState(card, feedbackType);
+            if (feedbackType === 'untrusted') {
+                await fetchAndRenderResults({ force: true });
+            }
             Notification.toast(
-                feedbackType === 'trusted' ? '已标记为可信样本' : '已标记为不可信样本',
+                feedbackType === 'trusted' ? '已标记为可信样本' : '已标记为不可信样本，已从结果查看移除',
                 'success'
             );
             return;
