@@ -114,6 +114,31 @@ def _is_account_expired(cookies: list, current_time: float) -> bool:
     return _detect_cookie_status(cookies, current_time) == "expired"
 
 
+def _remove_stale_session_token(cookies: List[Dict[str, Any]], current_time: float) -> Optional[List[Dict[str, Any]]]:
+    """仅在其他登录 Cookie 仍有效时移除浏览器不会再发送的过期令牌。"""
+    if _detect_cookie_status(cookies, current_time) != "unknown":
+        return None
+
+    def is_expired(cookie: Dict[str, Any]) -> bool:
+        expires = cookie.get("expires")
+        return isinstance(expires, (int, float)) and 0 < expires <= current_time
+
+    for name in ("cookie2", "sgcookie"):
+        matches = [cookie for cookie in cookies if isinstance(cookie, dict) and cookie.get("name") == name]
+        if not matches or any(is_expired(cookie) or not cookie.get("value") for cookie in matches):
+            return None
+
+    stale_tokens = [
+        cookie for cookie in cookies
+        if isinstance(cookie, dict) and cookie.get("name") == "_m_h5_tk" and is_expired(cookie)
+    ]
+    if not stale_tokens:
+        return None
+
+    repaired = [cookie for cookie in cookies if cookie not in stale_tokens]
+    return repaired if _detect_cookie_status(repaired, current_time) == "valid" else None
+
+
 def _merge_state_payload(target: dict, state_data):
     if isinstance(state_data, dict):
         for key, value in state_data.items():
@@ -679,6 +704,71 @@ async def test_account_cookie(name: str, request: Request):
     if status == "unknown":
         return {"valid": False, "status": status, "message": f"账号 '{name}' 的登录Cookie状态无法确定，请检查账号登录状态"}
     return {"valid": True, "status": status, "message": f"账号 '{name}' 的登录Cookie看起来有效"}
+
+
+@router.post("/api/accounts/{name}/repair-cookie")
+async def repair_account_cookie(name: str, request: Request):
+    """尝试移除已过期的会话令牌，不改变其他 Cookie 或账号归属。"""
+    user_id = _get_current_user_id(request)
+    if is_multi_user_mode() and not user_id:
+        raise HTTPException(status_code=401, detail="登录状态已失效，请重新登录")
+
+    try:
+        if user_id:
+            storage = get_storage()
+            account = _find_storage_account(storage.get_user_platform_accounts(user_id), name)
+            if not account:
+                raise HTTPException(status_code=404, detail="账号不存在")
+            raw_state = account.get("cookies")
+            parsed_state = json.loads(raw_state) if isinstance(raw_state, str) else raw_state
+            cookies = _parse_cookies(parsed_state)
+        else:
+            account = await read_account_file(name)
+            cookies = account.get("cookies", [])
+
+        import time
+        current_time = time.time()
+        repaired = _remove_stale_session_token(cookies, current_time)
+        if repaired is None:
+            status = _detect_cookie_status(cookies, current_time)
+            message = {
+                "valid": "登录 Cookie 从过期时间看无需处理",
+                "expired": "登录 Cookie 已过期，请重新登录并更新账号",
+                "unknown": "未找到可安全自动处理的过期令牌；如无法使用，请重新登录并更新账号",
+            }[status]
+            return {
+                "repaired": False,
+                "status": status,
+                "message": message,
+            }
+
+        if user_id:
+            if isinstance(parsed_state, dict):
+                updated_state = dict(parsed_state)
+                updated_state["cookies"] = repaired
+            else:
+                updated_state = repaired
+            storage.save_user_platform_account(user_id, {
+                **account,
+                "cookies": json.dumps(updated_state, ensure_ascii=False),
+            })
+        else:
+            account["cookies"] = repaired
+            await write_account_file(name, account)
+
+        return {
+            "repaired": True,
+            "status": "valid",
+            "message": "已移除过期的 _m_h5_tk；请重试任务确认登录是否仍有效",
+        }
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.error(
+            "尝试修复账号 Cookie 失败",
+            extra={"event": "account_cookie_repair_failed", "error_type": type(exc).__name__},
+        )
+        raise HTTPException(status_code=500, detail="自动处理登录状态失败，请稍后重试") from None
 
 
 def generate_unique_account_name(base_name: str) -> str:

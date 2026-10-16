@@ -10,13 +10,20 @@ import unittest
 from unittest.mock import Mock
 
 
+class FakeHTTPException(Exception):
+    def __init__(self, status_code, detail):
+        self.status_code = status_code
+        self.detail = detail
+
+
 class AccountCookieStatusTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         source = Path(__file__).resolve().parents[1] / "src/web/account_manager.py"
         tree = ast.parse(source.read_text(encoding="utf-8"))
         names = {
-            "_detect_cookie_status", "_is_account_expired", "list_accounts",
-            "test_account_cookie", "cleanup_expired_accounts",
+            "_detect_cookie_status", "_is_account_expired", "_remove_stale_session_token",
+            "_parse_cookies", "_find_storage_account", "list_accounts",
+            "test_account_cookie", "repair_account_cookie", "cleanup_expired_accounts",
         }
         selected = [
             node for node in tree.body
@@ -34,8 +41,10 @@ class AccountCookieStatusTests(unittest.IsolatedAsyncioTestCase):
             "Request": object, "AccountInfo": SimpleNamespace,
             "os": SimpleNamespace(listdir=lambda _: ["test.json"]),
             "STATE_DIR": "unused", "logger": Mock(),
+            "json": json, "HTTPException": FakeHTTPException,
             "ensure_state_dir": lambda: None,
             "_get_current_user_id": lambda _: None,
+            "is_multi_user_mode": lambda: False,
         }
         exec(compile(ast.Module(body=selected, type_ignores=[]), str(source), "exec"), self.ns)
 
@@ -91,6 +100,110 @@ class AccountCookieStatusTests(unittest.IsolatedAsyncioTestCase):
         ], now), "unknown")
         self.assertEqual(detect([{"name": "tracking", "expires": now - 3600}], now), "unknown")
         self.assertEqual(detect([{"name": "cookie2", "expires": now - 3600}], now), "expired")
+
+    async def test_repair_removes_only_stale_token_and_unblocks_task_check(self):
+        now = time.time()
+        cookies = [
+            {"name": "_m_h5_tk", "value": "old", "expires": now - 3600},
+            {"name": "cookie2", "value": "session", "expires": -1},
+            {"name": "sgcookie", "value": "session", "expires": now + 3600},
+            {"name": "tracking", "value": "other", "expires": now - 3600},
+        ]
+        repaired = self.ns["_remove_stale_session_token"](cookies, now)
+        self.assertEqual([cookie["name"] for cookie in repaired], ["cookie2", "sgcookie", "tracking"])
+        self.assertEqual([cookie["name"] for cookie in cookies], ["_m_h5_tk", "cookie2", "sgcookie", "tracking"])
+
+        source = Path(__file__).resolve().parents[1] / "src/scraper.py"
+        node = next(
+            node for node in ast.parse(source.read_text(encoding="utf-8")).body
+            if isinstance(node, ast.FunctionDef) and node.name == "_is_cookie_valid_for_task"
+        )
+        namespace = {}
+        exec(compile(ast.Module(body=[node], type_ignores=[]), str(source), "exec"), namespace)
+        self.assertFalse(namespace["_is_cookie_valid_for_task"](cookies, now))
+        self.assertTrue(namespace["_is_cookie_valid_for_task"](repaired, now))
+
+    async def test_repair_preserves_local_account_metadata(self):
+        now = time.time()
+        account = {
+            "display_name": "原账号",
+            "risk_control_count": 2,
+            "cookies": [
+                {"name": "_m_h5_tk", "value": "old", "expires": now - 3600},
+                {"name": "cookie2", "value": "session", "expires": -1},
+                {"name": "sgcookie", "value": "session", "expires": now + 3600},
+            ],
+        }
+        writes = []
+
+        async def read_account(_):
+            return dict(account)
+
+        async def write_account(name, data):
+            writes.append((name, data))
+
+        self.ns["read_account_file"] = read_account
+        self.ns["write_account_file"] = write_account
+        result = await self.ns["repair_account_cookie"]("test", None)
+        self.assertTrue(result["repaired"])
+        self.assertEqual(result["status"], "valid")
+        self.assertEqual(writes[0][0], "test")
+        self.assertEqual(writes[0][1]["display_name"], "原账号")
+        self.assertEqual(writes[0][1]["risk_control_count"], 2)
+        self.assertEqual(len(writes[0][1]["cookies"]), 2)
+
+    async def test_repair_does_not_change_uncertain_or_other_users_account(self):
+        now = time.time()
+        snapshot = {
+            "cookies": [
+                {"name": "_m_h5_tk", "value": "old", "expires": now - 3600},
+                {"name": "cookie2", "value": "session", "expires": -1},
+                {"name": "sgcookie", "value": "expired", "expires": now - 3600},
+            ],
+            "storage": {"local": {"key": "value"}},
+        }
+        other = {"id": "other", "cookies": json.dumps(snapshot)}
+        storage = SimpleNamespace(
+            get_user_platform_accounts=Mock(return_value=[other]),
+            save_user_platform_account=Mock(),
+        )
+        self.ns["is_multi_user_mode"] = lambda: True
+        self.ns["_get_current_user_id"] = lambda _: "owner"
+        self.ns["get_storage"] = lambda: storage
+        with self.assertRaises(FakeHTTPException) as missing:
+            await self.ns["repair_account_cookie"]("not-owned", None)
+        self.assertEqual(missing.exception.status_code, 404)
+        result = await self.ns["repair_account_cookie"]("other", None)
+        self.assertFalse(result["repaired"])
+        storage.save_user_platform_account.assert_not_called()
+
+    async def test_repair_updates_only_owned_storage_snapshot(self):
+        now = time.time()
+        snapshot = {
+            "cookies": [
+                {"name": "_m_h5_tk", "value": "old", "expires": now - 3600},
+                {"name": "cookie2", "value": "session", "expires": -1},
+                {"name": "sgcookie", "value": "session", "expires": now + 3600},
+            ],
+            "storage": {"local": {"key": "value"}},
+        }
+        owned = {"id": "owned", "display_name": "原账号", "cookies": json.dumps(snapshot)}
+        storage = SimpleNamespace(
+            get_user_platform_accounts=Mock(return_value=[owned]),
+            save_user_platform_account=Mock(),
+        )
+        self.ns["is_multi_user_mode"] = lambda: True
+        self.ns["_get_current_user_id"] = lambda _: "owner"
+        self.ns["get_storage"] = lambda: storage
+        result = await self.ns["repair_account_cookie"]("owned", None)
+        self.assertTrue(result["repaired"])
+        owner_id, updated = storage.save_user_platform_account.call_args.args
+        self.assertEqual(owner_id, "owner")
+        self.assertEqual(updated["id"], "owned")
+        self.assertEqual(updated["display_name"], "原账号")
+        saved_snapshot = json.loads(updated["cookies"])
+        self.assertEqual(saved_snapshot["storage"], snapshot["storage"])
+        self.assertEqual([cookie["name"] for cookie in saved_snapshot["cookies"]], ["cookie2", "sgcookie"])
 
 
 if __name__ == "__main__":
