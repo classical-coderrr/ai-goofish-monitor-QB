@@ -40,6 +40,8 @@ class MendaoQueryError(Exception):
 
 class QueryInput(BaseModel):
     articleNo: str
+    size: str | None = None
+    days: list[int] | None = None
 
 
 def _valid_article(article_no: str) -> str:
@@ -47,6 +49,31 @@ def _valid_article(article_no: str) -> str:
     if not re.fullmatch(r"[A-Z0-9][A-Z0-9 _./-]{0,99}", article_no):
         raise MendaoQueryError("INVALID_ARTICLE", "请输入有效货号。")
     return article_no
+
+
+def _valid_size(size: str | None) -> str | None:
+    if size is None:
+        return None
+    if not isinstance(size, str) or len(size) > 100:
+        raise MendaoQueryError("INVALID_SIZE", "请输入有效尺码。")
+    return size.strip() or None
+
+
+def _selected_periods(days: list[int] | None) -> tuple[tuple[int, int], ...]:
+    if days is None or days == []:
+        return PERIODS
+    if not isinstance(days, list) or any(type(day) is not int or day not in (7, 30, 60) for day in days):
+        raise MendaoQueryError("INVALID_PERIOD", "销量天数只能选择 7、30、60 天。")
+    selected = set(days)
+    return tuple(period for period in PERIODS if period[0] in selected)
+
+
+def _variant_size(item: dict) -> str:
+    properties = item.get("propertyDTOList") or []
+    if not isinstance(properties, list):
+        properties = []
+    value = next((entry.get("value") for entry in properties if isinstance(entry, dict) and entry.get("name") == "尺码"), None)
+    return str(value or item.get("showSkuPropertyStr") or "")
 
 
 def _load_signing_suffix() -> str:
@@ -102,9 +129,11 @@ def _sales_total(payload: dict) -> int | None:
     return total
 
 
-async def collect_report(article_no: str, request) -> dict:
+async def collect_report(article_no: str, request, size: str | None = None, days: list[int] | None = None) -> dict:
     """收集所有规格；request 可注入，便于离线验证。"""
     article_no = _valid_article(article_no)
+    requested_size = _valid_size(size)
+    selected_periods = _selected_periods(days)
     search = await request("search", {"keyword": article_no, "scene": "MALL", "page": 1, "pageSize": 20})
     search_data = search.get("data") if isinstance(search, dict) else None
     products = search_data.get("list") if isinstance(search_data, dict) else None
@@ -124,9 +153,15 @@ async def collect_report(article_no: str, request) -> dict:
     product = detail.get("data") if isinstance(detail, dict) else None
     if not isinstance(product, dict) or str(product.get("spuId")) != str(spu_id) or str(product.get("articleNumber", "")).strip().upper() != article_no or not isinstance(product.get("productSkuInfoList"), list):
         raise MendaoQueryError("INVALID_RESPONSE", "商品详情不匹配或缺少规格列表。")
-    variants = product["productSkuInfoList"]
-    if not variants:
+    all_variants = product["productSkuInfoList"]
+    if not all_variants:
         raise MendaoQueryError("VARIANT_NOT_FOUND", "商品没有可查询的规格。")
+    if any(not isinstance(item, dict) for item in all_variants):
+        raise MendaoQueryError("INVALID_RESPONSE", "规格列表格式无效。")
+    variants = (all_variants if requested_size is None else
+                [item for item in all_variants if _variant_size(item).strip().casefold() == requested_size.casefold()])
+    if not variants:
+        raise MendaoQueryError("SIZE_NOT_FOUND", f"没有找到尺码“{requested_size}”，请按商品实际尺码输入。")
     try:
         sku_ids = [int(item["skuId"]) for item in variants]
     except (TypeError, ValueError, KeyError) as exc:
@@ -159,14 +194,14 @@ async def collect_report(article_no: str, request) -> dict:
             if not isinstance(properties, list):
                 properties = []
             properties = [entry for entry in properties if isinstance(entry, dict)]
-            size = next((entry.get("value") for entry in properties if entry.get("name") == "尺码"), None) or item.get("showSkuPropertyStr") or ""
+            size = _variant_size(item)
             color = next((entry.get("value") for entry in properties if entry.get("name") == "颜色"), None)
             prices, price_error = await step("prices", {"skuId": sku_id}, lambda payload: _price_values(payload, sku_id))
             sales = {}
             errors = []
             if price_error:
                 errors.append({"field": "prices", **price_error})
-            for days, day in PERIODS:
+            for days, day in selected_periods:
                 sales[days], error = await step("trend", {"skuId": sku_id, "day": day}, _sales_total)
                 if error:
                     errors.append({"field": f"sales{days}", **error})
@@ -184,8 +219,10 @@ async def collect_report(article_no: str, request) -> dict:
             "variants": results, "errors": errors}
 
 
-async def query_live(article_no: str) -> dict:
+async def query_live(article_no: str, size: str | None = None, days: list[int] | None = None) -> dict:
     article_no = _valid_article(article_no)
+    size = _valid_size(size)
+    _selected_periods(days)
     suffix = _load_signing_suffix()
     headers = await _load_headers()
     async with httpx.AsyncClient(timeout=20, follow_redirects=False) as client:
@@ -214,7 +251,7 @@ async def query_live(article_no: str) -> dict:
             return payload
 
         async with asyncio.timeout(120):
-            return await collect_report(article_no, request)
+            return await collect_report(article_no, request, size=size, days=days)
 
 
 @router.post("/api/mendao/query")
@@ -222,9 +259,9 @@ async def query_mendao(data: QueryInput, user: dict = Depends(get_current_user_r
     if not can_access_page(user, "settings"):
         raise HTTPException(status_code=403, detail="需要系统设置权限。")
     try:
-        return await query_live(data.articleNo)
+        return await query_live(data.articleNo, data.size, data.days)
     except MendaoQueryError as exc:
-        status_code = 422 if exc.code == "INVALID_ARTICLE" else 404 if exc.code == "PRODUCT_NOT_FOUND" else 503 if exc.code in ("CREDENTIAL_UNAVAILABLE", "SIGNING_UNAVAILABLE", "AUTH_EXPIRED", "VERIFICATION_REQUIRED") else 502
+        status_code = 422 if exc.code in ("INVALID_ARTICLE", "INVALID_SIZE", "INVALID_PERIOD") else 404 if exc.code in ("PRODUCT_NOT_FOUND", "SIZE_NOT_FOUND") else 503 if exc.code in ("CREDENTIAL_UNAVAILABLE", "SIGNING_UNAVAILABLE", "AUTH_EXPIRED", "VERIFICATION_REQUIRED") else 502
         raise HTTPException(status_code=status_code, detail={"code": exc.code, "message": str(exc)}) from exc
     except asyncio.TimeoutError as exc:
         logger.error("得物货号查询超时")

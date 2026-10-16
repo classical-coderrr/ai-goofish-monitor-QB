@@ -6652,12 +6652,36 @@ tr.dragging {
     font-weight: 600;
 }
 
-.mendao-query-form input {
+.mendao-query-form input[type="text"] {
     min-width: 230px;
     padding: 9px 12px;
     border: 1px solid #d0d5dd;
     border-radius: 6px;
     font: inherit;
+}
+
+.mendao-query-periods {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.mendao-query-periods legend {
+    padding: 0;
+    margin-bottom: 5px;
+    font-weight: 600;
+}
+
+.mendao-query-periods label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-weight: 400;
 }
 
 .mendao-query-status {
