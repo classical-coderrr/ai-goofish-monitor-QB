@@ -3183,6 +3183,9 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                             if cached_entry is not None and isinstance(final_record.get("ai_analysis"), dict):
                                 final_record["ai_analysis"]["image_prefilter"] = cached_entry["image_prefilter"]
                             final_record["is_recommended"] = should_notify
+                            # 只有本次完整落库的结果才加入识图队列；历史重复记录不会被覆盖。
+                            from src.article_recognition import new_recognition_state
+                            final_record.setdefault("商品信息", {})["_article_recognition"] = new_recognition_state()
                             save_meta = await save_to_jsonl(
                                 final_record,
                                 keyword,

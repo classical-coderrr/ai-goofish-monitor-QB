@@ -26,6 +26,7 @@ from src.web.scheduler import _set_all_tasks_stopped_in_config, reload_scheduler
 from src.web.task_manager import router as task_router, update_task_running_status
 from src.web.log_manager import router as log_router
 from src.web.result_manager import router as result_router
+from src.web.article_recognition import router as recognition_router, startup_recognition, shutdown_recognition
 from src.web.settings_manager import router as settings_router
 from src.web.notification_manager_v2 import router as notification_router
 from src.web.ai_manager import router as ai_router
@@ -125,6 +126,9 @@ async def portable_runtime_shutdown() -> None:
 async def portable_runtime_pause_scheduler() -> bool:
     """Pause new portable scheduler dispatch without deleting any jobs."""
 
+    from src.article_recognition import set_admission_paused
+    set_admission_paused(True)
+
     if not scheduler.running:
         return False
     if scheduler.state == STATE_PAUSED:
@@ -136,6 +140,9 @@ async def portable_runtime_pause_scheduler() -> bool:
 
 async def portable_runtime_resume_scheduler(was_running: bool) -> None:
     """Restore a scheduler paused by a timed-out/cancelled portable drain."""
+
+    from src.article_recognition import set_admission_paused
+    set_admission_paused(False)
 
     if was_running and scheduler.running:
         scheduler.resume()
@@ -151,7 +158,8 @@ def portable_runtime_managed_processes_active() -> bool:
     )
     login_active = login_process is not None and getattr(login_process, "returncode", None) is None
     from src.portable.web_runtime import portable_background_tasks_active
-    return active_fetchers or login_active or portable_background_tasks_active()
+    from src.article_recognition import recognition_call_active
+    return active_fetchers or login_active or portable_background_tasks_active() or recognition_call_active()
 
 
 def portable_runtime_dispose_storage_engine() -> None:
@@ -177,9 +185,11 @@ async def lifespan(app: FastAPI):
         # cannot acquire this state by importing the module.
         await portable_runtime_startup()
         await startup_workflows()
+        await startup_recognition()
         try:
             yield
         finally:
+            await shutdown_recognition()
             await shutdown_workflows()
             await portable_runtime_shutdown()
         # Do not reuse legacy task reset/terminate behavior here.  Portable
@@ -203,9 +213,11 @@ async def lifespan(app: FastAPI):
         await _ensure_scheduler_started(reason="startup")
 
     await startup_workflows()
+    await startup_recognition()
     try:
         yield
     finally:
+        await shutdown_recognition()
         await shutdown_workflows()
 
     if scheduler.running:
@@ -504,6 +516,7 @@ async def auth_middleware(request: Request, call_next):
 app.include_router(task_router)
 app.include_router(log_router)
 app.include_router(result_router)
+app.include_router(recognition_router)
 app.include_router(settings_router)
 app.include_router(notification_router)
 app.include_router(ai_router)

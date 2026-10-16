@@ -72,6 +72,9 @@ function getSectionIdFromLink(link) {
 }
 
 function canAccessSection(sectionId) {
+    if (sectionId === 'article-recognition') {
+        return canAccessSection('results');
+    }
     if (sectionId === 'mendao-query') {
         return canAccessSection('settings');
     }
@@ -126,6 +129,10 @@ async function ensureNavPagePermissionsLoaded() {
 
 async function navigateTo(hash) {
     if (typeof deactivatePromptWorkflowView === 'function') deactivatePromptWorkflowView();
+    if (articleRecognitionRefreshInterval) {
+        clearInterval(articleRecognitionRefreshInterval);
+        articleRecognitionRefreshInterval = null;
+    }
     if (logRefreshInterval) {
         clearInterval(logRefreshInterval);
         logRefreshInterval = null;
@@ -199,6 +206,8 @@ async function navigateTo(hash) {
             await initializePromptWorkflowView();
         } else if (sectionId === 'results') {
             await initializeResultsView();
+        } else if (sectionId === 'article-recognition') {
+            await initializeArticleRecognitionView();
         } else if (sectionId === 'mendao-query') {
             initializeMendaoQueryView();
         } else if (sectionId === 'logs') {

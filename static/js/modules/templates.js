@@ -114,6 +114,37 @@ var templates = {
                     <p>请先选择一个结果文件。</p>
                 </div>
             </section>`,
+    'article-recognition': () => `
+            <section id="article-recognition-section" class="content-section">
+                <div class="section-header"><h2>识别货号</h2></div>
+                <div class="results-filter-bar article-recognition-toolbar">
+                    <div class="filter-group"><label for="article-task-filter">任务</label><select id="article-task-filter"><option value="">所有任务</option></select></div>
+                    <div class="filter-group"><label for="article-status-filter">识别状态</label><select id="article-status-filter">
+                        <option value="">全部状态</option><option value="queued">等待识别</option><option value="running">识别中</option>
+                        <option value="found">已识别</option><option value="candidate">候选待核对</option><option value="not_found">搜索不到结果</option>
+                        <option value="timeout">识别超时</option><option value="image_error">图片不可用</option>
+                        <option value="config_error">模型配置错误</option><option value="error">识别失败</option>
+                    </select></div>
+                    <div class="filter-group"><label for="article-model-select">识别模型</label><select id="article-model-select"><option value="">跟随监控默认模型</option></select></div>
+                    <button id="article-model-add" class="control-button">新增模型配置</button>
+                    <button id="article-refresh" class="control-button">刷新</button>
+                </div>
+                <p class="article-card-time">Codex CLI 模型支持联网核对商品资料；OpenAI 兼容接口继续使用图片识别。</p>
+                <form id="article-model-form" class="article-model-form hidden">
+                    <h3>新增识别模型配置</h3>
+                    <div class="article-model-fields">
+                        <label>配置名称<input name="name" maxlength="100" required></label>
+                        <label>调用方式<select name="provider"><option value="openai_compatible">OpenAI 兼容接口</option><option value="codex">Codex CLI</option></select></label>
+                        <label>模型名称<input name="model" maxlength="100" required></label>
+                        <label class="article-api-field">服务地址<input name="api_base_url" placeholder="https://..." type="url"></label>
+                        <label class="article-api-field">API Key<input name="api_key" type="password" autocomplete="new-password"></label>
+                    </div>
+                    <div class="article-model-actions"><button type="submit" class="control-button primary-btn">保存并选用</button><button type="button" id="article-model-cancel" class="control-button">取消</button></div>
+                </form>
+                <p id="article-message" role="status"></p>
+                <div id="article-grid" class="results-grid"></div>
+                <div class="article-pagination"><button id="article-prev" class="control-button">上一页</button><span id="article-page-label"></span><button id="article-next" class="control-button">下一页</button></div>
+            </section>`,
     logs: () => `
             <section id="logs-section" class="content-section">
                 <div class="section-header">
