@@ -64,12 +64,13 @@ async function initializeAccountsView() {
             });
         });
 
-        // 测试Cookie按钮
+        // 检测Cookie，并尝试移除可安全处理的过期令牌
         container.querySelectorAll('.test-account-btn').forEach(btn => {
             btn.addEventListener('click', async () => {
                 const name = btn.dataset.name;
+                const originalText = btn.textContent;
                 btn.disabled = true;
-                btn.textContent = '测试中...';
+                btn.textContent = '检测中...';
 
                 // 更新状态列为检测中
                 const statusCell = container.querySelector(`.cookie-status-cell[data-name="${name}"]`);
@@ -89,6 +90,12 @@ async function initializeAccountsView() {
                     } else if (result.valid) {
                         if (statusCell) statusCell.innerHTML = renderAccountCookieStatus('valid');
                         Notification.success(`✓ ${result.message}`);
+                    } else if (result.status === 'unknown') {
+                        const repairResponse = await fetch(`/api/accounts/${encodeURIComponent(name)}/repair-cookie`, { method: 'POST' });
+                        const repairResult = await repairResponse.json();
+                        if (!repairResponse.ok) throw new Error(repairResult?.detail || '自动处理失败');
+                        if (statusCell) statusCell.innerHTML = renderAccountCookieStatus(repairResult.status);
+                        Notification.info(repairResult.message);
                     } else {
                         const status = result.status === 'expired' ? 'expired' : 'unknown';
                         if (statusCell) statusCell.innerHTML = renderAccountCookieStatus(status);
@@ -105,8 +112,6 @@ async function initializeAccountsView() {
                                     await refreshAccounts();
                                 }
                             }
-                        } else {
-                            Notification.info(result?.message || '登录Cookie状态无法确定，请检查账号登录状态');
                         }
                     }
                 } catch (error) {
@@ -117,7 +122,7 @@ async function initializeAccountsView() {
                     Notification.error(`测试账号 '${name}' 失败: ${error.message}`);
                 } finally {
                     btn.disabled = false;
-                    btn.textContent = '测试';
+                    btn.textContent = originalText;
                 }
             });
         });
@@ -502,7 +507,7 @@ function renderAccountsTable(accounts) {
             }
                 </td>
                 <td class="action-buttons" data-label="操作">
-                    <button class="control-button small-btn test-account-btn" data-name="${account.name}" data-display-name="${account.display_name}" title="测试Cookie是否有效">测试</button>
+                    <button class="control-button small-btn test-account-btn" data-name="${account.name}" data-display-name="${account.display_name}" title="检测Cookie并尝试修复可安全处理的过期令牌">检测并修复</button>
                     <div class="dropdown-container">
                         <button class="dropdown-btn small-btn"><span class="dropdown-label">操作</span><span class="dropdown-arrow">▾</span></button>
                         <div class="dropdown-menu">
