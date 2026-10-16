@@ -6,6 +6,7 @@ var navPagePermissionInfo = null;
 var navPagePermissionPromise = null;
 var navStatsRefreshTimer = null;
 var navStatsLoading = false;
+var navMendaoCachedSection = null;
 const NAV_STATS_REFRESH_INTERVAL_MS = 30000;
 
 function setSidebarCountBadge(elementId, count) {
@@ -146,6 +147,11 @@ async function navigateTo(hash) {
 
     const rawSectionId = hash.substring(1) || 'tasks';
     const sectionId = canAccessSection(rawSectionId) ? rawSectionId : '';
+    const currentMendaoSection = navMainContent.querySelector('#mendao-query-section');
+    if (currentMendaoSection) {
+        navMendaoCachedSection = currentMendaoSection;
+        currentMendaoSection.remove();
+    }
     if (!sectionId) {
         const fallbackSection = getFirstAccessibleSection();
         if (fallbackSection && fallbackSection !== rawSectionId) {
@@ -163,7 +169,11 @@ async function navigateTo(hash) {
 
     // 更新主要内容
     if (templates[sectionId]) {
-        navMainContent.innerHTML = templates[sectionId]();
+        if (sectionId === 'mendao-query' && navMendaoCachedSection) {
+            navMainContent.replaceChildren(navMendaoCachedSection);
+        } else {
+            navMainContent.innerHTML = templates[sectionId]();
+        }
         // 使新内容可见
         const newSection = navMainContent.querySelector('.content-section');
         if (newSection) {

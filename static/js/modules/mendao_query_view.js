@@ -34,6 +34,7 @@ function initializeMendaoQueryView() {
         const input = form.querySelector('#mendao-article-no');
         const status = document.getElementById('mendao-query-status');
         const result = document.getElementById('mendao-query-result');
+        const title = document.getElementById('mendao-query-title');
         const rows = document.getElementById('mendao-query-rows');
         const button = form.querySelector('button[type="submit"]');
         const articleNo = input.value.trim();
@@ -55,7 +56,7 @@ function initializeMendaoQueryView() {
             if (!response.ok) {
                 throw new Error(data.detail?.message || data.detail || `查询失败（HTTP ${response.status}）`);
             }
-            document.getElementById('mendao-query-title').textContent = `${data.articleNo} · ${data.title}`;
+            title.textContent = `${data.articleNo} · ${data.title}`;
             for (const variant of data.variants || []) {
                 const sales = variant.sales || {};
                 const prices = variant.prices || {};
