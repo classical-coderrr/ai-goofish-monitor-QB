@@ -207,19 +207,35 @@ def test_title_size_rule_uses_explicit_shoe_size_only(title, rule):
     assert recognition._title_size_rule(title) == rule
 
 
-def test_under_40_accepts_kids_and_rejects_adult_code():
-    response = {"status": "found", "sku": "IB7251-002", "sku_variant": "kids",
-                "sku_evidence_type": "web_match", "sku_evidence": "Ja 2 Tree Top 大童货号 IB7251-002",
+@pytest.mark.parametrize("sku,variant,label", [
+    ("IB7251-002", "kids", "大童"),
+    ("FV6070-002", "adult_standard", "成人"),
+    ("FZ1516-001", "adult_ep", "成人 EP"),
+])
+def test_under_40_accepts_kids_and_adult_fallback(sku, variant, label):
+    response = {"status": "found", "sku": sku, "sku_variant": variant,
+                "sku_evidence_type": "web_match", "sku_evidence": f"Ja 2 Tree Top {label}货号 {sku}",
                 "sku_source_url": "https://www.nike.com/ja-2-gs"}
     result = recognition.parse_model_response(json.dumps(response), 1, size_rule="kids")
     assert result["status"] == "found"
-    assert result["sku"] == "IB7251-002"
-    assert result["sku_variant"] == "kids"
-    response.update(sku="FV6070-002", sku_variant="adult_standard",
-                    sku_evidence="Ja 2 Tree Top 成人货号 FV6070-002")
+    assert result["sku"] == sku
+    assert result["sku_variant"] == variant
+    response.update(sku_evidence="没有可核对的编号")
     assert recognition.parse_model_response(json.dumps(response), 1, size_rule="kids")["status"] == "not_found"
-    response.update(sku="", upc="123456789012", upc_evidence="条码 123456789012")
-    assert recognition.parse_model_response(json.dumps(response), 1, size_rule="kids")["status"] == "not_found"
+
+
+@pytest.mark.parametrize("codes,expected,variant", [
+    ("FV6070-002（成人版）/ IB7251-002（大童版）", "IB7251-002", "kids"),
+    ("FZ1516-001（EP版）/ FV6070-002（成人版）", "FV6070-002", "adult_standard"),
+    ("FZ1516-001（EP版）", "FZ1516-001", "adult_ep"),
+])
+def test_under_40_selects_kids_before_adult_fallback(codes, expected, variant):
+    response = {"status": "found", "sku": codes, "sku_evidence_type": "web_match",
+                "sku_evidence": f"Ja 2 Tree Top 同款同配色货号：{codes}",
+                "sku_source_url": "https://www.nike.com/ja-2"}
+    result = recognition.parse_model_response(json.dumps(response), 1, size_rule="kids")
+    assert result["sku"] == expected
+    assert result["sku_variant"] == variant
 
 
 def test_40_prefers_adult_and_retains_supported_kids_candidate():
@@ -455,7 +471,8 @@ def test_candidate_result_is_visible_and_can_be_retried(tmp_path, monkeypatch):
         assert client.post("/api/article-recognition/retry", json={"source": path.name, "item_id": "78"}).status_code == 200
 
 
-def test_agent_sends_real_image_input_to_selected_model(tmp_path, monkeypatch):
+@pytest.mark.parametrize("title", ["测试鞋", "测试鞋 39码"])
+def test_agent_sends_real_image_input_to_selected_model(tmp_path, monkeypatch, title):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(recognition, "resolve_model_config", lambda owner_id: {
         "provider": "openai_compatible", "model": "vision-model",
@@ -482,7 +499,16 @@ def test_agent_sends_real_image_input_to_selected_model(tmp_path, monkeypatch):
         async def create(self, **kwargs):
             assert kwargs["model"] == "vision-model"
             content = kwargs["messages"][0]["content"]
-            assert "标题没有可靠的欧码" in content[0]["text"]
+            prompt = content[0]["text"]
+            assert "识别货号优先结合标题里的商品信息" in prompt
+            assert "优先参考闲鱼商品主图识别货号" in prompt
+            assert "若主图无法确定货号，必须继续按顺序参考其余商品图片" in prompt
+            assert f"商品标题：{title}" in prompt
+            if "39码" in title:
+                assert "优先寻找对应童版或大童版货号" in prompt
+                assert "找不到可核对的童版货号时，再返回同款同配色的成人版货号" in prompt
+            else:
+                assert "标题没有可靠的欧码" in prompt
             assert "当前模型接口没有搜索工具" in content[0]["text"]
             assert content[1]["type"] == "image_url"
             assert content[1]["image_url"]["url"].startswith("data:image/jpeg;base64,")
@@ -501,13 +527,22 @@ def test_agent_sends_real_image_input_to_selected_model(tmp_path, monkeypatch):
     monkeypatch.setattr("src.portable.app_paths.get_portable_runtime_paths", lambda: None)
     result = asyncio.run(recognition.recognize({
         "owner_id": "owner-1", "item_id": "42", "images": ["https://img.alicdn.com/example.jpg"],
-        "title": "测试鞋", "description": "", "link": "",
+        "title": title, "description": "", "link": "",
     }))
     assert result["status"] == "found"
     assert result["sku"] == "AB-123"
 
 
-def test_agent_checks_images_beyond_first_nine(tmp_path, monkeypatch):
+@pytest.mark.parametrize("title,variants,expected_sku,expected_index", [
+    ("测试鞋", ("adult_ep", "adult_standard"), "CD-456", 10),
+    ("测试鞋 39码", ("adult_standard", "kids"), "CD-456", 10),
+    ("测试鞋 39码", ("kids", "adult_standard"), "AB-123", 1),
+    ("测试鞋 39码", ("adult_ep", "adult_standard"), "CD-456", 10),
+    ("测试鞋 39码", ("adult_standard", "adult_ep"), "AB-123", 1),
+    ("测试鞋", (None, "adult_standard"), "CD-456", 10),
+    ("测试鞋", (None, None), "", None),
+])
+def test_agent_checks_images_beyond_first_nine(tmp_path, monkeypatch, title, variants, expected_sku, expected_index):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(recognition, "resolve_model_config", lambda owner_id: {
         "provider": "openai_compatible", "model": "vision-model",
@@ -534,15 +569,22 @@ def test_agent_checks_images_beyond_first_nine(tmp_path, monkeypatch):
             self.chat = SimpleNamespace(completions=SimpleNamespace(create=self.create))
 
         async def create(self, **kwargs):
+            prompt = kwargs["messages"][0]["content"][0]["text"]
             if len(batches) == 1:
+                assert "本批第1张是商品主图" in prompt
+                assert "主图无法确定货号时，必须继续逐张参考本批其余图片" in prompt
                 raw = json.dumps({"status": "found", "sku": "AB-123", "upc": "",
-                                  "sku_variant": "adult_ep", "evidence_type": "image_text",
+                                  "sku_variant": variants[0], "evidence_type": "image_text",
                                   "evidence_image_index": 1, "evidence": "吊牌 AB-123"})
             else:
+                assert "本批只有商品详情补充图片，不含主图" in prompt
+                assert "不能因本批没有主图就返回无结果" in prompt
                 raw = json.dumps({"status": "found", "sku": "CD-456", "upc": "",
-                                  "sku_variant": "adult_standard",
+                                  "sku_variant": variants[1],
                                   "evidence_type": "image_text", "evidence_image_index": 1,
                                   "evidence": "吊牌 CD-456"})
+            if variants[len(batches) - 1] is None:
+                raw = json.dumps({"status": "not_found", "sku": "", "upc": ""})
             return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=raw))])
 
         async def __aenter__(self):
@@ -557,15 +599,16 @@ def test_agent_checks_images_beyond_first_nine(tmp_path, monkeypatch):
     urls = [f"https://img.alicdn.com/{index}.jpg" for index in range(11)]
     result = asyncio.run(recognition.recognize({
         "owner_id": "owner-1", "item_id": "42", "images": urls,
-        "title": "测试鞋", "description": "", "link": "",
+        "title": title, "description": "", "link": "",
     }))
     assert [len(batch) for batch in batches] == [9, 2]
-    assert result["status"] == "found"
-    assert result["sku"] == "CD-456"
-    assert result["evidence_image_index"] == 10
+    assert result["status"] == ("found" if expected_sku else "not_found")
+    assert result["sku"] == expected_sku
+    assert result.get("evidence_image_index") == expected_index
 
 
-def test_default_codex_model_receives_main_image_and_visual_question(tmp_path, monkeypatch):
+@pytest.mark.parametrize("evidence_index,main_available", [(1, True), (2, True), (2, False)])
+def test_default_codex_model_receives_main_image_and_visual_question(tmp_path, monkeypatch, evidence_index, main_available):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(recognition, "resolve_model_config", lambda owner_id: {
         "provider": "codex", "model": "gpt-6-luna", "base_url": "", "api_key": "",
@@ -579,10 +622,12 @@ def test_default_codex_model_receives_main_image_and_visual_question(tmp_path, m
             assert urls == ["https://img.alicdn.com/main.jpg", "https://img.alicdn.com/detail.jpg"]
             paths = []
             for index in (1, 2):
+                if index == 1 and not main_available:
+                    continue
                 path = Path(directory) / f"image-{index}.jpg"
                 path.write_bytes(b"\xff\xd8\xffimage-data")
                 paths.append(str(path))
-            return SimpleNamespace(local_paths=paths, failed_count=0)
+            return SimpleNamespace(local_paths=paths, failed_count=0 if main_available else 1)
 
     class FakeCodex:
         def __init__(self, model_name):
@@ -592,18 +637,26 @@ def test_default_codex_model_receives_main_image_and_visual_question(tmp_path, m
             pass
 
         async def analyze(self, prompt, prepared, **kwargs):
-            assert "本批第1张是商品主图" in prompt
+            if main_available:
+                assert "本批第1张是商品主图" in prompt
+                assert "主图无法确定货号时，必须继续逐张参考本批其余图片" in prompt
+            else:
+                assert "本批只有商品详情补充图片，不含主图" in prompt
+                assert "不要把第1张当作主图" in prompt
+                assert "不能因本批没有主图就返回无结果" in prompt
+            assert "识别货号优先结合标题里的商品信息" in prompt
+            assert "先结合标题商品信息做最有区分度的检索" in prompt
             assert "主图" in prompt and "UPC" in prompt
             assert "网页搜索" in prompt
             assert "标题没有可靠的欧码" in prompt and "不强制按成人版" in prompt
             assert "其他相关网页" in prompt
             assert kwargs["allow_web_search"] is True
             assert kwargs["timeout_seconds"] == recognition.WEB_SEARCH_TIMEOUT
-            assert len(prepared.local_paths) == 2
+            assert len(prepared.local_paths) == (2 if main_available else 1)
             return json.dumps({
                 "status": "found", "sku": "SW-2048", "upc": "",
-                "sku_evidence_type": "visual_match", "sku_image_index": 1,
-                "sku_evidence": "主图可见胸前绿色花朵图案和袖口白色刺绣",
+                "sku_evidence_type": "visual_match", "sku_image_index": evidence_index if main_available else 1,
+                "sku_evidence": "参考图片可见胸前绿色花朵图案和袖口白色刺绣，与标题商品信息一致",
                 "visual_features": ["绿色花朵", "白色刺绣"], "confidence": 0.94,
             })
 
@@ -618,6 +671,7 @@ def test_default_codex_model_receives_main_image_and_visual_question(tmp_path, m
     }))
     assert result["status"] == "found"
     assert result["sku"] == "SW-2048"
+    assert result["sku_image_index"] == evidence_index
 
 
 def test_web_search_timeout_keeps_two_retry_limit(tmp_path, monkeypatch):
