@@ -16,6 +16,10 @@ class PrefilterRiskControl(RuntimeError):
     """Marketplace validation must terminate both processing stages immediately."""
 
 
+class PrefilterItemRejected(RuntimeError):
+    """商品被前置规则排除，无须调用图片模型或记录为图片预筛失败。"""
+
+
 def prefilter_result(requirement, status="UNKNOWN", evidence="图片证据不足", image_indices=None, image_input=None):
     return {
         "version": 1, "status": status, "requirement": requirement,
@@ -154,6 +158,8 @@ async def prefilter_page(items, *, collect, recognize, is_duplicate, reject, pro
         entry = {"item": item, "detail_json": None}
         try:
             entry["detail_json"] = await collect(item)
+        except PrefilterItemRejected:
+            continue
         except PrefilterRiskControl:
             raise
         except asyncio.CancelledError:

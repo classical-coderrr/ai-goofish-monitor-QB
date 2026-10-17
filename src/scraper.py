@@ -41,6 +41,7 @@ from src.parsers import (
     parse_user_head_data,
 )
 from src.publish_time_filter import PUBLISH_AGE_LIMITS_DAYS, filter_items_by_publish_age
+from src.keyword_filter import missing_product_keywords
 from src.detail_requests import load_detail_response
 from src.utils import (
     build_result_dedup_item_id,
@@ -65,6 +66,17 @@ from src.search_requests import (
 
 # 新结构下推荐等级的推荐集合（与运行期口径一致）
 RECOMMENDED_LEVELS = {"STRONG_BUY", "CAUTIOUS_BUY", "CONDITIONAL_BUY"}
+
+
+def _passes_product_keyword_rule(keyword, item, item_do, task_name=None):
+    missing = missing_product_keywords(keyword, item, item_do)
+    if missing:
+        log_time(
+            f"关键词校验未通过，跳过商品 #{item.get('商品ID', '未知')}：缺少关键词 {'、'.join(missing)}。",
+            task_name=task_name,
+        )
+        return False
+    return True
 
 
 class PriceSortApplyError(Exception):
@@ -1177,7 +1189,7 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
     brand_new = bool(task_config.get('brand_new', False))
     from src.visual_filters import VisualFilterSettings
     from src.image_prefilter import (
-        PrefilterRiskControl, prefilter_analysis, prefilter_page, recognize_product_images,
+        PrefilterItemRejected, PrefilterRiskControl, prefilter_analysis, prefilter_page, recognize_product_images,
     )
     visual_settings = VisualFilterSettings.model_validate(task_config).model_dump()
     recommendation_enabled = visual_settings["ai_recommendation_enabled"] and not SKIP_AI_ANALYSIS()
@@ -2790,6 +2802,8 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                             if "FAIL_SYS_USER_VALIDATE" in str(detail.get("ret", [])):
                                 raise PrefilterRiskControl("FAIL_SYS_USER_VALIDATE")
                             item_do = await safe_get(detail, "data", "itemDO", default={})
+                            if not _passes_product_keyword_rule(keyword, item, item_do, task_name):
+                                raise PrefilterItemRejected()
                             image_infos = item_do.get("imageInfos") or []
                             item["商品图片列表"] = [image["url"] for image in image_infos
                                                        if isinstance(image, dict) and isinstance(image.get("url"), str)]
@@ -2981,6 +2995,13 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
 
                             # 解析商品详情数据并更新 item_data
                             item_do = await safe_get(detail_json, 'data', 'itemDO', default={})
+                            if not _passes_product_keyword_rule(keyword, item_data, item_do, task_name):
+                                if current_account_name and state_file_path:
+                                    cookie_fingerprint = await refresh_account_cookies(
+                                        context, state_file_path, cookie_fingerprint, current_account_name, task_name,
+                                    )
+                                await random_sleep(15, 30)
+                                continue
                             seller_do = await safe_get(detail_json, 'data', 'sellerDO', default={})
 
                             reg_days_raw = await safe_get(seller_do, 'userRegDay', default=0)
