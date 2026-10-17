@@ -1161,6 +1161,7 @@ class PostgresAdapter(StorageInterface):
     def _result_to_legacy_format(self, result: MonitoringResult) -> Dict[str, Any]:
         """将结果转换为旧格式（保持兼容性）"""
         return {
+            "_dewu_source": str(result.id),
             "商品信息": result.product_info or {},
             "卖家信息": result.seller_info or {},
             "AI分析": result.ai_analysis or {},

@@ -660,7 +660,7 @@ async function submitBayesBatchFeedback(payload, options = {}) {
     }
 }
 
-async function fetchResultContent(filename, recommendedOnly, taskName, keyword, aiCriteria, sortBy, sortOrder, manualKeyword) {
+async function fetchResultContent(filename, recommendedOnly, taskName, keyword, aiCriteria, sortBy, sortOrder, manualKeyword, minProfit = null, salesMinimums = {}) {
     try {
         const params = new URLSearchParams({
             page: 1,
@@ -673,7 +673,12 @@ async function fetchResultContent(filename, recommendedOnly, taskName, keyword, 
             sort_order: sortOrder,
             manual_keyword: manualKeyword || ''
         });
-        const response = await fetch(`/api/results/${filename}?${params}`);
+        if (minProfit !== null) params.set('min_profit', minProfit);
+        for (const day of [7, 30, 60]) {
+            const minimum = salesMinimums[`min_sales_${day}`];
+            if (minimum !== null && minimum !== undefined) params.set(`min_sales_${day}`, minimum);
+        }
+        const response = await fetch(`/api/results/${encodeURIComponent(filename)}?${params}`);
         if (!response.ok) throw new Error(`无法获取文件 ${filename} 的内容`);
         return await response.json();
     } catch (error) {

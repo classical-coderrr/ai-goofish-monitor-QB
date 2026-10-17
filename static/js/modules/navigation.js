@@ -72,7 +72,7 @@ function getSectionIdFromLink(link) {
 }
 
 function canAccessSection(sectionId) {
-    if (sectionId === 'article-recognition') {
+    if (sectionId === 'article-recognition' || sectionId === 'manual-processing') {
         return canAccessSection('results');
     }
     if (sectionId === 'mendao-query') {
@@ -208,6 +208,8 @@ async function navigateTo(hash) {
             await initializeResultsView();
         } else if (sectionId === 'article-recognition') {
             await initializeArticleRecognitionView();
+        } else if (sectionId === 'manual-processing') {
+            await initializeManualProcessingView();
         } else if (sectionId === 'mendao-query') {
             initializeMendaoQueryView();
         } else if (sectionId === 'logs') {

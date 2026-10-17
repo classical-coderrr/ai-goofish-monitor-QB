@@ -6,12 +6,14 @@ import tempfile
 from contextlib import asynccontextmanager
 import aiofiles
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 from typing import Dict, Any, List, Optional
 from fastapi import APIRouter, HTTPException, Request
 
 from src.jsonl_result_lock import FileLockTimeout, async_jsonl_result_lock
 from src.web.models import DeleteResultItemRequest, DeleteResultsBatchRequest, ReprocessResultsRequest
 from src.storage import get_storage
+from src.utils import build_result_dedup_item_id
 from src.web.auth import get_current_user, is_multi_user_mode
 from src.logging_config import get_logger
 
@@ -101,6 +103,12 @@ def _matches_filters(record: Dict[str, Any], filters) -> bool:
     if not filters:
         return True
 
+    minimum = getattr(filters, "min_profit", None)
+    sales_minimums = {day: getattr(filters, f"min_sales_{day}", None) for day in (7, 30, 60)}
+    from src.dewu_comparison import matches_comparison_filters
+    if not matches_comparison_filters(record, int(Decimal(str(minimum)) * 100) if minimum is not None else None, sales_minimums):
+        return False
+
     ai_analysis = record.get("ai_analysis") or record.get("AI分析") or {}
     if filters.recommended_only and not _is_ai_recommended(ai_analysis):
         return False
@@ -148,6 +156,10 @@ def _has_active_delete_filter(filters) -> bool:
         return getattr(filters, name, None)
 
     if bool(get_value("recommended_only")):
+        return True
+    if get_value("min_profit") is not None:
+        return True
+    if any(get_value(f"min_sales_{day}") is not None for day in (7, 30, 60)):
         return True
 
     for name in ("task_name", "keyword", "ai_criteria", "manual_keyword"):
@@ -646,8 +658,25 @@ async def get_result_file_content(
     sort_by: str = "crawl_time",
     sort_order: str = "desc",
     manual_keyword: str = None,
+    min_profit: str = None,
+    min_sales_7: str = None,
+    min_sales_30: str = None,
+    min_sales_60: str = None,
 ):
     """读取结果内容，支持分页、筛选和排序"""
+    if min_profit is not None:
+        try:
+            value = Decimal(min_profit)
+            if not value.is_finite() or value < 0 or value.as_tuple().exponent < -2:
+                raise ValueError("invalid_profit")
+        except (InvalidOperation, ValueError, TypeError, OverflowError) as exc:
+            raise HTTPException(status_code=422, detail="最低差价须为非负金额，最多两位小数。") from exc
+    from src.dewu_comparison import parse_sales_minimum
+    try:
+        sales_minimums = {day: parse_sales_minimum(raw) for day, raw in
+                          ((7, min_sales_7), (30, min_sales_30), (60, min_sales_60))}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="最低销量须为非负整数；不限制时请省略参数。") from exc
     owner_id = _get_owner_id(request)
     results: List[Dict[str, Any]] = []
     tasks: List[Dict[str, Any]] = []
@@ -675,7 +704,10 @@ async def get_result_file_content(
             for file in files:
                 filepath = os.path.join(jsonl_dir, file)
                 try:
-                    results.extend(await _load_records(filepath))
+                    loaded = await _load_records(filepath)
+                    for record in loaded:
+                        record["_dewu_source"] = file
+                    results.extend(loaded)
                 except Exception as e:
                     logger.warning(f"读取文件失败: {file}, 错误: {e}", extra={"event": "result_file_load_failed"})
         else:
@@ -686,6 +718,8 @@ async def get_result_file_content(
                 raise HTTPException(status_code=404, detail="结果文件未找到。")
             try:
                 results = await _load_records(filepath)
+                for record in results:
+                    record["_dewu_source"] = filename
             except Exception as e:
                 raise HTTPException(status_code=500, detail=f"读取结果文件时出错: {e}")
 
@@ -712,11 +746,26 @@ async def get_result_file_content(
             self.keyword = keyword
             self.ai_criteria = ai_criteria
             self.manual_keyword = manual_keyword
+            self.min_profit = min_profit
+            self.min_sales_7 = sales_minimums[7]
+            self.min_sales_30 = sales_minimums[30]
+            self.min_sales_60 = sales_minimums[60]
 
     feedback_status_map = _build_feedback_status_map(owner_id=owner_id)
     filtered_results = [record for record in results if _matches_filters(record, _Filters())]
     _attach_feedback_status(filtered_results, feedback_status_map)
     filtered_results = [record for record in filtered_results if record.get("feedback_status") != "untrusted"]
+    from src.dewu_comparison import STATE_KEY, comparison
+    for record in filtered_results:
+        info = record.get(PRODUCT_KEY) or {}
+        state = info.get(STATE_KEY) or {}
+        record["dewu_comparison"] = {**comparison(info), "status": state.get("status", "queued"),
+                                     "error": state.get("error", ""), "source": "",
+                                     "item_id": build_result_dedup_item_id(record)}
+        if owner_id:
+            record["dewu_comparison"]["source"] = str(record.get("_dewu_source") or "")
+        else:
+            record["dewu_comparison"]["source"] = record.get("_dewu_source", "")
     _sort_results(filtered_results, sort_by, sort_order)
 
     total_items = len(filtered_results)

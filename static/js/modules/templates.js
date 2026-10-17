@@ -72,8 +72,24 @@ var templates = {
                                     <span class="slider round"></span>
                                 </label>
                             </div>
+                            <div class="filter-group compact">
+                                <div class="filter-label">得物比较</div>
+                                <button type="button" id="toggle-dewu-filter" class="control-button" aria-expanded="false">差价筛选</button>
+                            </div>
                         </div>
                     </div>
+                    <form id="dewu-filter-panel" class="dewu-filter-panel" hidden>
+                        <label>最低差价（元）<input id="dewu-min-profit" type="number" min="0" step="0.01" required placeholder="例如 100.00"></label>
+                        <fieldset><legend>参考销量（至少选择一项，最低销量留空则不限制）</legend>
+                            <div class="dewu-period"><label><input type="checkbox" name="dewu-days" value="7" checked>7 天</label><label class="dewu-sales-label" for="dewu-min-sales-7">至少<input id="dewu-min-sales-7" type="number" min="0" step="1" inputmode="numeric" placeholder="不限制">单</label></div>
+                            <div class="dewu-period"><label><input type="checkbox" name="dewu-days" value="30">30 天</label><label class="dewu-sales-label" for="dewu-min-sales-30">至少<input id="dewu-min-sales-30" type="number" min="0" step="1" inputmode="numeric" placeholder="不限制" disabled>单</label></div>
+                            <div class="dewu-period"><label><input type="checkbox" name="dewu-days" value="60">60 天</label><label class="dewu-sales-label" for="dewu-min-sales-60">至少<input id="dewu-min-sales-60" type="number" min="0" step="1" inputmode="numeric" placeholder="不限制" disabled>单</label></div>
+                        </fieldset>
+                        <button class="control-button primary-btn" type="submit">应用筛选</button>
+                        <button class="control-button" type="button" id="cancel-dewu-filter">取消筛选</button>
+                        <button class="control-button" type="button" id="refresh-dewu-range" hidden>更新当前筛选范围</button>
+                    </form>
+                    <p id="dewu-results-status" class="dewu-status" role="status" aria-live="polite"></p>
                     <div class="results-filter-secondary" id="advanced-filters-panel">
                         <div class="filter-group">
                             <div class="filter-label">任务名称</div>

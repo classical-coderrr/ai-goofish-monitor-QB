@@ -63,6 +63,7 @@ docs/
 !/docs/UPSTREAM_UPGRADE_PLAN.md
 !/docs/PROMPT_WORKFLOW.md
 !/docs/MENDAO_QUERY_DEMO.md
+!/docs/DEWU_COMPARISON.md
 
 
 # 忽略gitignore和dockerignore文件本身
