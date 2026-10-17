@@ -41,6 +41,7 @@ from src.parsers import (
     parse_user_head_data,
 )
 from src.publish_time_filter import PUBLISH_AGE_LIMITS_DAYS, filter_items_by_publish_age
+from src.detail_requests import load_detail_response
 from src.utils import (
     build_result_dedup_item_id,
     extract_result_product_item_id,
@@ -2781,12 +2782,11 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                         image_page = await context.new_page()
                         risk_detected = False
                         try:
-                            async with image_page.expect_response(lambda response: DETAIL_API_URL_PATTERN in response.url, timeout=25000) as detail_info:
-                                await image_page.goto(item["商品链接"], wait_until="domcontentloaded", timeout=25000)
-                            response = await detail_info.value
+                            response, detail = await load_detail_response(
+                                image_page, item["商品链接"], DETAIL_API_URL_PATTERN,
+                            )
                             if not response.ok:
                                 raise RuntimeError("商品详情响应无效")
-                            detail = await response.json()
                             if "FAIL_SYS_USER_VALIDATE" in str(detail.get("ret", [])):
                                 raise PrefilterRiskControl("FAIL_SYS_USER_VALIDATE")
                             item_do = await safe_get(detail, "data", "itemDO", default={})
@@ -2956,12 +2956,12 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                     try:
                         if cached_entry is None:
                             detail_page = await context.new_page()
-                            async with detail_page.expect_response(lambda r: DETAIL_API_URL_PATTERN in r.url, timeout=25000) as detail_info:
-                                await detail_page.goto(item_data["商品链接"], wait_until="domcontentloaded", timeout=25000)
-
-                            detail_response = await detail_info.value
+                            detail_response, detail_json = await load_detail_response(
+                                detail_page, item_data["商品链接"], DETAIL_API_URL_PATTERN,
+                            )
                         if cached_entry is not None or detail_response.ok:
-                            detail_json = cached_entry["detail_json"] if cached_entry is not None else await detail_response.json()
+                            if cached_entry is not None:
+                                detail_json = cached_entry["detail_json"]
 
                             ret_string = str(await safe_get(detail_json, 'ret', default=[]))
                             if "FAIL_SYS_USER_VALIDATE" in ret_string:
@@ -3263,7 +3263,7 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                                     print(f"无法读取响应内容: {e}")
                                 print("----------------------------------------------------")
 
-                    except PlaywrightTimeoutError:
+                    except (PlaywrightTimeoutError, asyncio.TimeoutError):
                         print(f"   错误: 访问商品详情页或等待API响应超时。")
                     except Exception as e:
                         print(f"   错误: 处理商品详情时发生未知错误: {e}")
