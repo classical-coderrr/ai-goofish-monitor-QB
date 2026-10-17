@@ -8,8 +8,29 @@ def _normalize(text: str) -> str:
     return "".join(unicodedata.normalize("NFKC", text).casefold().split())
 
 
+def _keyword_script(char: str) -> str:
+    name = unicodedata.name(char, "")
+    if name.startswith(("CJK UNIFIED IDEOGRAPH-", "CJK COMPATIBILITY IDEOGRAPH-")):
+        return "han"
+    if name.startswith("LATIN ") or char.isdecimal():
+        return "latin_number"
+    return "other"
+
+
+def _keyword_terms(keyword: str):
+    """按空白和汉字/拉丁字母数字交界拆词，保留同类文字及标点的字面含义。"""
+    for part in keyword.split():
+        part = unicodedata.normalize("NFKC", part)
+        start = 0
+        for index in range(1, len(part)):
+            if {_keyword_script(part[index - 1]), _keyword_script(part[index])} == {"han", "latin_number"}:
+                yield part[start:index]
+                start = index
+        yield part[start:]
+
+
 def missing_product_keywords(keyword, item, item_do) -> list[str]:
-    """空格分隔的关键词须全部命中；空关键词或缺少商品文字时不放行。"""
+    """空格或中英文交界拆出的词须全部命中；空关键词或缺少商品文字时不放行。"""
     if not isinstance(keyword, str) or not keyword.strip():
         return ["（空关键词）"]
     item = item if isinstance(item, dict) else {}
@@ -25,7 +46,7 @@ def missing_product_keywords(keyword, item, item_do) -> list[str]:
                     texts.extend(label.get(name) for name in names)
     normalized_texts = [_normalize(text) for text in texts if isinstance(text, str) and text.strip()]
     missing = []
-    for term in keyword.split():
+    for term in _keyword_terms(keyword):
         normalized_term = _normalize(term)
         if not normalized_term or not any(normalized_term in text for text in normalized_texts):
             missing.append(term)

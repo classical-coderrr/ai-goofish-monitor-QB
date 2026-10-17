@@ -55,6 +55,23 @@ class KeywordRuleTests(unittest.TestCase):
         self.assertEqual(missing_product_keywords("耐克 红色", {"商品标题": "耐克"},
                          {"cpvLabels": [{"valueName": "红色"}]}), [])
 
+    def test_mixed_chinese_english_query_does_not_require_adjacent_terms(self):
+        for title in ("mardi腊肠狗卫衣 L码", "Mardi Mercredi小雏菊刺绣卫衣",
+                      "卫衣，MARDI MERCREDI，全新带吊牌"):
+            with self.subTest(title=title):
+                self.assertEqual(missing_product_keywords("mardi卫衣", {"商品标题": title}, {}), [])
+                self.assertEqual(missing_product_keywords("卫衣mardi", {"商品标题": title}, {}), [])
+        self.assertEqual(missing_product_keywords("ＭＡＲＤＩ卫衣", {"商品标题": "卫衣"},
+                         {"cpvLabels": [{"valueName": "Mardi Mercredi"}]}), [])
+
+    def test_mixed_query_still_requires_every_term_without_splitting_a_single_script(self):
+        self.assertEqual(missing_product_keywords("mardi卫衣", {"商品标题": "Mardi短袖"}, {}), ["卫衣"])
+        self.assertEqual(missing_product_keywords("mardi卫衣", {"商品标题": "其他品牌卫衣"}, {}), ["mardi"])
+        self.assertEqual(missing_product_keywords("mardi卫衣", {}, {}), ["mardi", "卫衣"])
+        self.assertEqual(missing_product_keywords("耐克", {"商品标题": "耐磨克服困难"}, {}), ["耐克"])
+        self.assertEqual(missing_product_keywords("AJ1鞋", {"商品标题": "AJ2运动鞋"}, {}), ["AJ1"])
+        self.assertEqual(missing_product_keywords("a.b卫衣", {"商品标题": "axb卫衣"}, {}), ["a.b"])
+
     def test_metadata_seller_ai_and_links_do_not_count_as_product_evidence(self):
         item = {"商品标题": "YONEX网球鞋", "任务名称": "耐克", "搜索关键字": "耐克",
                 "卖家昵称": "耐克鞋店", "商品链接": "https://fixture.invalid/耐克",
