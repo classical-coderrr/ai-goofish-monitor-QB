@@ -25,6 +25,13 @@ def _record(item_id, *, state=None):
     return {"商品信息": info, "任务名称": "测试任务"}
 
 
+def test_list_row_exposes_saved_shoe_size():
+    record = _record("1001", state=recognition.new_recognition_state())
+    record["商品信息"]["商品鞋码"] = "42.5"
+    row = recognition_api._row_item(record, "source", "测试任务")
+    assert row["shoe_size"] == "42.5"
+
+
 @pytest.mark.parametrize("sku,upc,evidence", [
     ("AB-123", "", "标签 AB-123"),
     ("", "123456789012", "条码 123456789012"),

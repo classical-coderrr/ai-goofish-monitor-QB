@@ -1,8 +1,41 @@
 import json
+import re
 from datetime import datetime
 
 from src.config import AI_DEBUG_MODE
 from src.utils import safe_get
+
+
+_EU_SHOE_SIZE = re.compile(r'(?:EU(?:R)?\s*)?(?:3\d|4\d|50)(?:\.5)?(?:\s*[-~～至到/、]\s*(?:3\d|4\d|50)(?:\.5)?)?\s*码?', re.IGNORECASE)
+_US_UK_SHOE_SIZE = re.compile(r'(?:US|UK)\s*(?:[3-9]|1[0-6])(?:\.5)?', re.IGNORECASE)
+
+
+def extract_shoe_size(cpv_labels, item_label_ext_list) -> str:
+    """从详情页规格读取明确鞋码；泛称“尺码”仅接受合理的欧码。"""
+    def accepted(name, raw_value):
+        value = str(raw_value or '').strip()
+        if not value or len(value) > 30 or value in {'无', '未知', '未选择', '未标注'}:
+            return ''
+        if name in {'鞋码', '欧码'}:
+            return value
+        return value if name == '尺码' and (_EU_SHOE_SIZE.fullmatch(value) or _US_UK_SHOE_SIZE.fullmatch(value)) else ''
+
+    if isinstance(cpv_labels, list):
+        for label in cpv_labels:
+            if isinstance(label, dict):
+                value = accepted(str(label.get('propertyName') or '').strip(), label.get('valueName'))
+                if value:
+                    return value
+    if isinstance(item_label_ext_list, list):
+        for label in item_label_ext_list:
+            if not isinstance(label, dict):
+                continue
+            props = str(label.get('properties') or '')
+            for match in re.finditer(r'(?:^|##)\s*(鞋码|欧码|尺码)\s*[:：]\s*([^#]+)', props):
+                value = accepted(match.group(1), match.group(2))
+                if value:
+                    return value
+    return ''
 
 
 async def _parse_search_results_json(json_data: dict, source: str) -> list:

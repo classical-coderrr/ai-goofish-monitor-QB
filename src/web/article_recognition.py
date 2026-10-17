@@ -178,6 +178,7 @@ def _row_item(record: dict, source: str, task_name: str) -> dict:
         "source": source, "item_id": recognition.build_result_dedup_item_id(record),
         "task_name": task_name, "title": str(info.get("商品标题") or ""),
         "description": str(info.get("商品描述") or ""),
+        "shoe_size": str(info.get("商品鞋码") or info.get("鞋码") or ""),
         "image_url": images[0] if images else str(info.get("商品主图链接") or ""),
         "link": str(info.get("商品链接") or ""),
         "sku": str(meta.get("sku") or ""), "upc": str(meta.get("upc") or ""),

@@ -1114,6 +1114,7 @@ function renderResultsGrid(data) {
         const resale = item.resale ?? taskMeta.resale ?? false;
         const publishOption = item.new_publish_option ?? taskMeta.new_publish_option ?? '';
         const regionValue = item.region ?? taskMeta.region ?? '';
+        const shoeSize = shoeSizeFromProduct(info);
 
         // 新结构优先使用recommendation_level与confidence_score展示推荐结论
         const recommendedLevels = new Set(['STRONG_BUY', 'CAUTIOUS_BUY', 'CONDITIONAL_BUY']);
@@ -1343,11 +1344,12 @@ function renderResultsGrid(data) {
                     ${(() => {
                 const filterTags = [];
                 if (personalOnly) filterTags.push('个人闲置');
+                if (brandNew) filterTags.push('全新');
+                if (shoeSize) filterTags.push(`鞋码：${shoeSize}`);
                 if (inspectionService) filterTags.push('验货宝');
                 if (accountAssurance) filterTags.push('验号担保');
                 if (freeShipping) filterTags.push('包邮');
                 if (superShop) filterTags.push('超赞鱼小铺');
-                if (brandNew) filterTags.push('全新');
                 if (strictSelected) filterTags.push('严选');
                 if (resale) filterTags.push('转卖');
                 if (publishOption) filterTags.push(publishOption);

@@ -99,6 +99,7 @@ function renderArticleCards(items) {
                 <div class="article-card-identifiers">
                     <p><strong>货号：</strong><span>${articleEscape(item.sku || '未识别')}${item.sku && variantLabels[item.sku_variant] ? `（${variantLabels[item.sku_variant]}）` : ''}</span></p>
                     <p><strong>UPC：</strong><span>${articleEscape(item.upc || '未识别')}</span></p>
+                    <p><strong>鞋码：</strong><span>${articleEscape(shoeSizeFromProduct(item) || '未标注')}</span></p>
                     ${item.candidate_sku ? `<p><strong>候选货号：</strong><span>${articleEscape(item.candidate_sku)}（${item.candidate_evidence ? '童版候选' : '版本待核对'}）</span></p>` : ''}
                 </div>
                 ${item.evidence ? `<p class="article-card-evidence" title="${articleEscape(item.evidence)}">${articleEscape(evidenceLabels[item.evidence_type] || '识别依据')}：${articleEscape(item.evidence)}</p>` : ''}

@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>咸鱼AI智能推荐机器人</title>
     <link rel="icon" type="image/png" href="/images/logo/favicon 32x32.png" sizes="32x32">
-    <link rel="stylesheet" href="/static/css/style.css?v=20261016-article-recognition-1">
+    <link rel="stylesheet" href="/static/css/style.css?v=20261017-article-size-1">
     <link rel="stylesheet" href="/static/css/bayes_visual.css">
     <link rel="stylesheet" href="/static/css/prompt_workflow.css?v=20261008-clarification-1">
     <!-- SweetAlert2 -->
@@ -1084,8 +1084,8 @@
                 <ol class="instructions">
                     <li>程序自动打开咸鱼首页</li>
                     <li>在咸鱼首页扫码登录</li>
-                    <li>登录完成后会自动刷新获取cookie，<strong style="color: red;">请不要手动关闭网页</strong></li>
-                    <li>获取登录信息完成后网页会自动关->登录成功</li>
+                    <li>登录完成后会自动获取 Cookie；保存完成前请不要关闭网页。</li>
+                    <li>凭证保存后浏览器会保持打开，人工验证完成后可手动关闭窗口。</li>
                 </ol>
                 <p>注意：docker用户无法使用此功能，建议使用手动获取程序</p>
             </div>
@@ -1258,8 +1258,9 @@
 
 
     <script src="/static/js/modules/app_state.js"></script>
-    <script src="/static/js/modules/templates.js?v=20261016-article-recognition-1"></script>
-    <script src="/static/js/modules/article_recognition_view.js?v=20261016-article-recognition-1"></script>
+    <script src="/static/js/modules/templates.js?v=20261016-article-size-1"></script>
+    <script src="/static/js/modules/shoe_size.js?v=20261016-shoe-size-1"></script>
+    <script src="/static/js/modules/article_recognition_view.js?v=20261017-article-size-1"></script>
     <script src="/static/js/modules/mendao_query_view.js?v=20261016-mendao-filters-1"></script>
     <!-- External Libraries -->
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
@@ -1269,7 +1270,7 @@
 
     <!-- Application Scripts -->
     <script src="/static/js/modules/api.js"></script>
-    <script src="/static/js/modules/render.js"></script>
+    <script src="/static/js/modules/render.js?v=20261016-shoe-size-1"></script>
     <script src="/static/js/modules/region.js"></script>
     <script src="/static/js/modules/ui_shell.js"></script>
     <script src="/static/js/modules/tasks_editor.js"></script>
@@ -1283,7 +1284,7 @@
     <script src="/static/js/modules/settings_view.js"></script>
     <script src="/static/js/modules/bayes_visual_manager.js"></script>
     <script src="/static/js/modules/app_interactions.js?v=20261010-manual-criteria-save-1"></script>
-    <script src="/static/js/modules/navigation.js?v=20261016-article-recognition-1"></script>
+    <script src="/static/js/modules/navigation.js?v=20261017-merged-1"></script>
     <script src="/static/js/modules/prompt_workflow.js?v=20261008-clarification-1"></script>
     <script src="/static/js/score_modal.js"></script>
     <script src="/static/js/bayes_init.js"></script>

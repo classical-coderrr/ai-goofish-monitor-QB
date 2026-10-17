@@ -36,6 +36,7 @@ from src.parsers import (
     _parse_search_results_json,
     _parse_user_items_data,
     calculate_reputation_from_ratings,
+    extract_shoe_size,
     parse_ratings_data,
     parse_user_head_data,
 )
@@ -2823,6 +2824,10 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                             "image_prefilter": entry["image_prefilter"], "is_recommended": False,
                             "ai_analysis": prefilter_analysis(entry["image_prefilter"], candidate=candidate),
                         }
+                        if candidate:
+                            from src.article_recognition import new_recognition_state
+                            record["商品信息"] = dict(item)
+                            record["商品信息"]["_article_recognition"] = new_recognition_state()
                         meta = await save_to_jsonl(record, keyword, return_meta=True)
                         if meta.get("saved"):
                             item_id = build_result_dedup_item_id({"商品信息": item})
@@ -2997,6 +3002,7 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                             # 2. 提取“已用年限”（优先结构化字段，兜底标签拼接）
                             used_years = ""
                             cpv_labels = await safe_get(item_do, 'cpvLabels', default=[])
+                            item_label_ext_list = await safe_get(item_do, 'itemLabelExtList', default=[])
                             if isinstance(cpv_labels, list):
                                 for label in cpv_labels:
                                     if not isinstance(label, dict):
@@ -3005,7 +3011,6 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                                         used_years = (label.get('valueName') or '').strip()
                                         break
                             if not used_years:
-                                item_label_ext_list = await safe_get(item_do, 'itemLabelExtList', default=[])
                                 if isinstance(item_label_ext_list, list):
                                     for label in item_label_ext_list:
                                         if not isinstance(label, dict):
@@ -3016,6 +3021,11 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                                             break
                             if used_years:
                                 item_data['已用年限'] = used_years
+
+                            # 详情页有明确鞋码时保存原值，供结果与货号识别页面展示。
+                            shoe_size = extract_shoe_size(cpv_labels, item_label_ext_list)
+                            if shoe_size:
+                                item_data['商品鞋码'] = shoe_size
 
                             # --- END: 新增代码块 ---
                             item_data['“想要”人数'] = await safe_get(item_do, 'wantCnt', default=item_data.get('“想要”人数', 'NaN'))
