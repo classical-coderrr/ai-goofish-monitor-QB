@@ -1,5 +1,6 @@
 from pydantic import BaseModel, Field, field_validator
 from typing import List, Optional, Union
+from decimal import Decimal
 from src.visual_filters import VisualFilterSettings
 
 
@@ -240,12 +241,19 @@ class DeleteResultItemRequest(BaseModel):
     item: dict
 
 
-class ResultDeleteFilters(BaseModel):
+class SalesThresholdFilters(BaseModel):
+    min_sales_7: Optional[int] = Field(default=None, ge=0, strict=True)
+    min_sales_30: Optional[int] = Field(default=None, ge=0, strict=True)
+    min_sales_60: Optional[int] = Field(default=None, ge=0, strict=True)
+
+
+class ResultDeleteFilters(SalesThresholdFilters):
     recommended_only: Optional[bool] = False
     task_name: Optional[str] = None
     keyword: Optional[str] = None
     ai_criteria: Optional[str] = None
     manual_keyword: Optional[str] = None
+    min_profit: Optional[Decimal] = Field(default=None, ge=0, decimal_places=2, allow_inf_nan=False)
 
 
 class DeleteResultsBatchRequest(BaseModel):

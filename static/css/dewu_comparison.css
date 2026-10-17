@@ -1,0 +1,27 @@
+.dewu-filter-panel:not([hidden]) { display: flex; align-items: end; flex-wrap: wrap; gap: 14px; padding: 18px 0; border-top: 1px solid #eee; }
+.dewu-filter-panel label, .dewu-manual-card form > label { display: flex; flex-direction: column; gap: 7px; }
+.dewu-filter-panel input[type=number] { max-width: 180px; padding: 9px 12px; border: 1px solid #d8d8d8; border-radius: 5px; font-size: 14px; }
+.dewu-filter-panel fieldset { display: flex; flex-wrap: wrap; gap: 14px; min-width: 0; border: 1px solid #ddd; border-radius: 6px; padding: 10px; }
+.dewu-filter-panel fieldset label { flex-direction: row; align-items: center; }
+.dewu-filter-panel input[type=checkbox] { width: auto; }
+.dewu-period { display: flex; flex-direction: column; gap: 8px; }
+.dewu-filter-panel .dewu-sales-label { display: flex; flex-direction: row; align-items: center; gap: 6px; }
+.dewu-filter-panel .dewu-sales-label input { width: 92px; max-width: 92px; box-sizing: border-box; }
+.dewu-sales-label input:disabled { background: #f4f4f4; color: #777; }
+#toggle-dewu-filter.is-active { background: #ffb000; color: #222; border-color: #df9a00; box-shadow: inset 0 0 0 1px #df9a00; }
+.dewu-status { width: 100%; margin: 10px 0 0; color: #555; font-size: 13px; text-align: left; }
+.dewu-card-details { padding: 10px 0; font-size: 12px; color: #666; overflow-wrap: anywhere; }
+.dewu-card-details p { margin: 5px 0; }
+.dewu-card-details .control-button { margin-top: 6px; font-size: 12px; }
+.dewu-card-details a { display: inline-block; margin: 8px; }
+.result-filter-tag.dewu-profit { background: #e5f5eb; color: #176b39; font-weight: 600; }
+.dewu-error { color: #a35400; overflow-wrap: anywhere; }
+.dewu-manual-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr)); gap: 20px; }
+.dewu-manual-card { border: 1px solid #e4e4e4; border-radius: 10px; padding: 16px; min-width: 0; }
+.dewu-manual-card img { width: 100%; height: 220px; object-fit: contain; background: #f6f6f6; }
+.dewu-manual-card h3 { font-size: 16px; overflow-wrap: anywhere; }
+.dewu-manual-card p { font-size: 13px; }
+.dewu-manual-card form { display: flex; flex-direction: column; gap: 12px; }
+.dewu-manual-card input, .dewu-manual-card select { min-width: 0; width: 100%; box-sizing: border-box; padding: 9px; border: 1px solid #ccc; border-radius: 5px; }
+.dewu-manual-toolbar { display: flex; align-items: center; gap: 12px; margin: 18px 0; }
+@media (max-width: 640px) { .dewu-filter-panel:not([hidden]) { align-items: stretch; flex-direction: column; } }

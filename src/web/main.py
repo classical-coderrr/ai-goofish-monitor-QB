@@ -34,6 +34,8 @@ from src.web.prompt_workflow_api import router as workflow_router, startup_workf
 from src.web.account_manager import router as account_router
 from src.web.bayes_api import router as bayes_router
 from src.web.mendao_query import router as mendao_query_router
+from src.web.dewu_comparison import router as comparison_router
+from src import dewu_comparison
 from src.web.user_manager import router as user_router, groups_router
 from src.web.auth import is_multi_user_mode
 from src.portable.launcher_pairing import router as launcher_pairing_router
@@ -128,6 +130,7 @@ async def portable_runtime_pause_scheduler() -> bool:
 
     from src.article_recognition import set_admission_paused
     set_admission_paused(True)
+    dewu_comparison.set_admission_paused(True)
 
     if not scheduler.running:
         return False
@@ -143,6 +146,7 @@ async def portable_runtime_resume_scheduler(was_running: bool) -> None:
 
     from src.article_recognition import set_admission_paused
     set_admission_paused(False)
+    dewu_comparison.set_admission_paused(False)
 
     if was_running and scheduler.running:
         scheduler.resume()
@@ -159,7 +163,7 @@ def portable_runtime_managed_processes_active() -> bool:
     login_active = login_process is not None and getattr(login_process, "returncode", None) is None
     from src.portable.web_runtime import portable_background_tasks_active
     from src.article_recognition import recognition_call_active
-    return active_fetchers or login_active or portable_background_tasks_active() or recognition_call_active()
+    return active_fetchers or login_active or portable_background_tasks_active() or recognition_call_active() or dewu_comparison.call_active()
 
 
 def portable_runtime_dispose_storage_engine() -> None:
@@ -186,9 +190,11 @@ async def lifespan(app: FastAPI):
         await portable_runtime_startup()
         await startup_workflows()
         await startup_recognition()
+        await dewu_comparison.startup()
         try:
             yield
         finally:
+            await dewu_comparison.shutdown()
             await shutdown_recognition()
             await shutdown_workflows()
             await portable_runtime_shutdown()
@@ -214,9 +220,11 @@ async def lifespan(app: FastAPI):
 
     await startup_workflows()
     await startup_recognition()
+    await dewu_comparison.startup()
     try:
         yield
     finally:
+        await dewu_comparison.shutdown()
         await shutdown_recognition()
         await shutdown_workflows()
 
@@ -524,6 +532,7 @@ app.include_router(workflow_router)
 app.include_router(account_router)
 app.include_router(bayes_router)
 app.include_router(mendao_query_router)
+app.include_router(comparison_router)
 app.include_router(user_router)
 app.include_router(groups_router)
 app.include_router(launcher_pairing_router)

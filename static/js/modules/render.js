@@ -1114,7 +1114,7 @@ function renderResultsGrid(data) {
         const resale = item.resale ?? taskMeta.resale ?? false;
         const publishOption = item.new_publish_option ?? taskMeta.new_publish_option ?? '';
         const regionValue = item.region ?? taskMeta.region ?? '';
-        const shoeSize = shoeSizeFromProduct(info);
+        const shoeSize = item.dewu_comparison?.size || shoeSizeFromProduct(info) || '';
 
         // 新结构优先使用recommendation_level与confidence_score展示推荐结论
         const recommendedLevels = new Set(['STRONG_BUY', 'CAUTIOUS_BUY', 'CONDITIONAL_BUY']);
@@ -1346,6 +1346,8 @@ function renderResultsGrid(data) {
                 if (personalOnly) filterTags.push('个人闲置');
                 if (brandNew) filterTags.push('全新');
                 if (shoeSize) filterTags.push(`鞋码：${shoeSize}`);
+                const profit = item.dewu_comparison?.profit_cents;
+                if (Number.isSafeInteger(profit)) filterTags.push(`利润（差价）：¥${(profit / 100).toFixed(2)}`);
                 if (inspectionService) filterTags.push('验货宝');
                 if (accountAssurance) filterTags.push('验号担保');
                 if (freeShipping) filterTags.push('包邮');
@@ -1355,9 +1357,10 @@ function renderResultsGrid(data) {
                 if (publishOption) filterTags.push(publishOption);
                 if (regionValue) filterTags.push(regionValue);
                 if (!filterTags.length) return '';
-                const tagsHtml = filterTags.map(tag => `<span class="result-filter-tag">${escapeHtml(tag)}</span>`).join('');
+                const tagsHtml = filterTags.map(tag => `<span class="result-filter-tag${tag.startsWith('利润（差价）') ? ' dewu-profit' : ''}">${escapeHtml(tag)}</span>`).join('');
                 return `<div class="result-filter-tags">${tagsHtml}</div>`;
             })()}
+                    ${typeof renderDewuCardDetails === 'function' ? renderDewuCardDetails(item) : ''}
                     <div class="card-ai-summary ${recommendationClass}">
                         ${(() => {
                 // 新版推荐度系统 (v2) - 优先使用

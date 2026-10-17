@@ -50,7 +50,9 @@ async function fetchAndRenderResults(options = {}) {
     try {
         // 使用所有筛选条件获取结果，但如果是查看所有结果或切换结果文件，则获取所有结果以更新筛选选项
         dataForFilters = await fetchResultContent(selectedFile, false, 'all', 'all', 'all', 'crawl_time', 'desc');
-        dataForDisplay = await fetchResultContent(selectedFile, recommendedOnly, taskName, keyword, aiCriteria, sortBy, sortOrder, manualKeyword);
+        dataForDisplay = await fetchResultContent(selectedFile, recommendedOnly, taskName, keyword, aiCriteria, sortBy, sortOrder, manualKeyword,
+            typeof dewuFilterState !== 'undefined' ? dewuFilterState.minimum : null,
+            typeof dewuSalesParams === 'function' ? dewuSalesParams() : {});
     } catch (error) {
         console.error('结果加载失败:', error);
         container.innerHTML = '<p>结果加载失败，请稍后重试。</p>';
@@ -98,6 +100,7 @@ async function fetchAndRenderResults(options = {}) {
         sortBy,
         sortOrder,
         manualKeyword,
+        dewuFilters: typeof dewuFilterState !== 'undefined' ? dewuFilterState : null,
         items: dataForDisplay?.items || [],
     });
     if (force || signature !== lastResultsSignature) {
@@ -111,6 +114,7 @@ async function fetchAndRenderResults(options = {}) {
 }
 
 async function initializeResultsView() {
+    if (typeof initializeDewuResults === 'function') initializeDewuResults();
     const selector = document.getElementById('result-file-selector');
     const checkbox = document.getElementById('recommended-only-checkbox');
     const refreshBtn = document.getElementById('refresh-results-btn');
@@ -339,6 +343,7 @@ async function initializeResultsView() {
                 return Boolean(normalized) && normalized !== 'all';
             };
             const hasActiveFilter = recommendedOnly
+                || (typeof dewuFilterState !== 'undefined' && dewuFilterState.minimum !== null)
                 || [taskName, keyword, aiCriteria, manualKeyword].some(hasValueFilter);
             if (!deleteBySelection && !hasActiveFilter) {
                 Notification.warning('请先勾选要删除的商品，或设置至少一项筛选条件；未设置条件时不会删除全部结果。');
@@ -360,7 +365,9 @@ async function initializeResultsView() {
                     task_name: taskName,
                     keyword: keyword,
                     ai_criteria: aiCriteria,
-                    manual_keyword: manualKeyword || null
+                    manual_keyword: manualKeyword || null,
+                    min_profit: typeof dewuFilterState !== 'undefined' ? dewuFilterState.minimum : null,
+                    ...(typeof dewuSalesParams === 'function' ? dewuSalesParams() : {})
                 },
                 item_ids: deleteBySelection ? selectedItemIds : []
             };
