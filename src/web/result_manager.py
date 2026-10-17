@@ -219,8 +219,6 @@ async def _delete_records_in_file(
     filepath: str,
     filters,
     item_ids: List[str],
-    *,
-    allow_full_deletion: bool = False,
 ) -> int:
     try:
         async with _locked_result_file(filepath):
@@ -233,11 +231,6 @@ async def _delete_records_in_file(
             else:
                 records = [record for record in records if not _matches_filters(record, filters)]
             deleted_count = initial_count - len(records)
-            if not allow_full_deletion and initial_count and deleted_count == initial_count:
-                raise HTTPException(
-                    status_code=400,
-                    detail="批量操作会删除该文件中的全部记录；为防误删，请使用明确的结果文件删除操作。",
-                )
             if deleted_count:
                 await _write_records(filepath, records)
             return deleted_count
@@ -248,16 +241,6 @@ async def _delete_records_in_file(
             exc_info=exc,
         )
         raise HTTPException(status_code=500, detail="读写本地结果文件失败。") from exc
-
-
-async def _batch_delete_matches_all_records(filepath: str, filters, item_ids: List[str]) -> bool:
-    async with _locked_result_file(filepath):
-        if not os.path.exists(filepath):
-            return False
-        records = await _load_records(filepath)
-        if item_ids:
-            return bool(records) and all(_extract_item_id(record) in item_ids for record in records)
-        return bool(records) and all(_matches_filters(record, filters) for record in records)
 
 
 def _resolve_task_by_filename(filename: str, tasks: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
@@ -539,7 +522,7 @@ async def delete_result_item(payload: DeleteResultItemRequest, request: Request)
         for file in files:
             filepath = os.path.join(jsonl_dir, file)
             deleted_count = await _delete_records_in_file(
-                filepath, filters=None, item_ids=[item_id_to_delete], allow_full_deletion=True,
+                filepath, filters=None, item_ids=[item_id_to_delete],
             )
             if deleted_count:
                 return {"message": "商品记录已成功删除。", "file": file}
@@ -553,7 +536,7 @@ async def delete_result_item(payload: DeleteResultItemRequest, request: Request)
         raise HTTPException(status_code=404, detail="结果文件未找到。")
 
     deleted_count = await _delete_records_in_file(
-        filepath, filters=None, item_ids=[item_id_to_delete], allow_full_deletion=True,
+        filepath, filters=None, item_ids=[item_id_to_delete],
     )
     if not deleted_count:
         raise HTTPException(status_code=404, detail="商品记录未找到。")
@@ -583,20 +566,6 @@ async def delete_results_batch(payload: DeleteResultsBatchRequest, request: Requ
             if not matched_task:
                 raise HTTPException(status_code=404, detail="结果文件未找到。")
             target_tasks = [matched_task]
-
-        for task in target_tasks:
-            task_name = task.get("task_name")
-            records = storage.get_results(task_name, owner_id=owner_id, limit=50000, offset=0)
-            records = [_decorate_record(record, task) for record in records]
-            if item_ids:
-                matching_records = [record for record in records if _extract_item_id(record) in item_ids]
-            else:
-                matching_records = [record for record in records if _matches_filters(record, filters)]
-            if records and len(matching_records) == len(records):
-                raise HTTPException(
-                    status_code=400,
-                    detail="批量操作会删除该任务的全部记录；为防误删，请使用明确的结果文件删除操作。",
-                )
 
         total_deleted = 0
         touched_files: List[str] = []
@@ -647,14 +616,6 @@ async def delete_results_batch(payload: DeleteResultsBatchRequest, request: Requ
     files = [f for f in os.listdir(jsonl_dir) if f.endswith(".jsonl")]
     if not files:
         raise HTTPException(status_code=404, detail="没有结果文件需要删除。")
-
-    for file in files:
-        filepath = os.path.join(jsonl_dir, file)
-        if await _batch_delete_matches_all_records(filepath, filters, item_ids):
-            raise HTTPException(
-                status_code=400,
-                detail=f"批量操作会删除文件“{file}”中的全部记录；为防误删，请使用明确的结果文件删除操作。",
-            )
 
     total_deleted = 0
     touched_files = []
