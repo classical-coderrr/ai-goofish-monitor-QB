@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Optional
 
 from src.log_formatters import JSONLinesFormatter, ColoredConsoleFormatter, StructuredFilter
+from src.log_pipeline import managed_collector, TransportFormatter, ProducerFilter, start_writer, file_handlers
 from src.log_retention import (
     _process_open_file_ids,
     has_reparse_ancestor,
@@ -58,6 +59,17 @@ def setup_logging(
     
     if _logging_initialized:
         return
+
+    if managed_collector():
+        root = logging.getLogger()
+        root.setLevel(logging.DEBUG)
+        root.handlers.clear()
+        handler = logging.StreamHandler()
+        handler.setFormatter(TransportFormatter())
+        handler.addFilter(ProducerFilter())
+        root.addHandler(handler)
+        _logging_initialized = True
+        return
     
     # 创建日志目录
     log_path = Path(log_dir)
@@ -71,12 +83,13 @@ def setup_logging(
     
     # 清除现有handlers（避免重复）
     root_logger.handlers.clear()
+    handlers = []
     
     # 1. 控制台Handler - 彩色格式
     console_handler = logging.StreamHandler()
     console_handler.setLevel(getattr(logging, console_level.upper()))
     console_handler.setFormatter(ColoredConsoleFormatter())
-    root_logger.addHandler(console_handler)
+    handlers.append(console_handler)
     
     # 2. 系统日志Handler - JSON格式
     if enable_json:
@@ -89,7 +102,7 @@ def setup_logging(
         )
         system_handler.setLevel(getattr(logging, log_level.upper()))
         system_handler.setFormatter(JSONLinesFormatter())
-        root_logger.addHandler(system_handler)
+        handlers.append(system_handler)
     
     # 3. 错误日志Handler - 仅ERROR及以上
     error_log_path = log_path / "error.log"
@@ -103,7 +116,7 @@ def setup_logging(
     error_handler.setFormatter(JSONLinesFormatter() if enable_json else logging.Formatter(
         '[%(asctime)s] [%(name)s] [%(levelname)s] %(message)s'
     ))
-    root_logger.addHandler(error_handler)
+    handlers.append(error_handler)
     
     # 4. 兼容旧的fetcher.log（可选）
     if enable_legacy:
@@ -116,11 +129,26 @@ def setup_logging(
         )
         legacy_handler.setLevel(getattr(logging, log_level.upper()))
         # 使用传统格式
-        legacy_handler.setFormatter(logging.Formatter(
-            '[%(asctime)s] [%(name)s] [%(levelname)s] %(message)s',
-            datefmt='%Y-%m-%d %H:%M:%S'
-        ))
-        root_logger.addHandler(legacy_handler)
+        legacy_handler.setFormatter(ColoredConsoleFormatter(use_color=False))
+        handlers.append(legacy_handler)
+
+    diagnostic_handler = RotatingFileHandler(
+        log_path / "dewu_diagnostic.log", maxBytes=max_bytes,
+        backupCount=backup_count, encoding="utf-8",
+    )
+    diagnostic_handler.diagnostic = True
+    diagnostic_handler.setLevel(logging.DEBUG)
+    diagnostic_handler.setFormatter(JSONLinesFormatter())
+    handlers.append(diagnostic_handler)
+    detail_handler = RotatingFileHandler(
+        log_path / "detail.log", maxBytes=max_bytes,
+        backupCount=backup_count, encoding="utf-8",
+    )
+    detail_handler.diagnostic = "detail"
+    detail_handler.setLevel(logging.DEBUG)
+    detail_handler.setFormatter(JSONLinesFormatter())
+    handlers.append(detail_handler)
+    root_logger.addHandler(start_writer(handlers, log_path / "tasks", max_bytes, backup_count))
     
     _logging_initialized = True
     
@@ -188,35 +216,25 @@ def get_task_logger(task_name: str, task_id: int, log_dir: str = "logs") -> logg
     # 不传播到根logger（避免重复记录）
     logger.propagate = True  # 改为True以便同时输出到控制台和系统日志
     
-    # 添加任务专用文件handler
-    log_path = Path(log_dir) / "tasks"
-    log_path.mkdir(exist_ok=True)
-    
-    task_log_path = log_path / f"task_{task_id}.log"
-    task_handler = RotatingFileHandler(
-        task_log_path,
-        maxBytes=10 * 1024 * 1024,  # 10MB
-        backupCount=5,
-        encoding='utf-8'
-    )
-    task_handler.setLevel(logging.DEBUG)
-    task_handler.setFormatter(JSONLinesFormatter())
-    
     # 添加结构化过滤器
     structured_filter = StructuredFilter(
         service="collector",
         task_id=task_id,
         task_name=task_name
     )
-    task_handler.addFilter(structured_filter)
     logger.addFilter(structured_filter)
-    
-    logger.addHandler(task_handler)
+    logger.addFilter(_TaskLogFilter())
     
     # 缓存logger
     _loggers[logger_name] = logger
     
     return logger
+
+
+class _TaskLogFilter(logging.Filter):
+    def filter(self, record):
+        record.task_log = True
+        return True
 
 
 def cleanup_old_logs(log_dir: str = "logs", retention_days: int = 7) -> None:
@@ -250,7 +268,7 @@ def cleanup_old_logs(log_dir: str = "logs", retention_days: int = 7) -> None:
     cutoff_time = time.time() - retention_days * 24 * 60 * 60
     active_paths = set()
     root_logger = logging.getLogger()
-    handlers = list(root_logger.handlers)
+    handlers = [*root_logger.handlers, *file_handlers()]
     for configured_logger in logging.Logger.manager.loggerDict.values():
         if isinstance(configured_logger, logging.Logger):
             handlers.extend(configured_logger.handlers)

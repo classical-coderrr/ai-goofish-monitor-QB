@@ -8,6 +8,7 @@ from src.config import STORAGE_BACKEND
 from src.logging_config import setup_logging, get_logger
 from src.portable.app_paths import get_portable_runtime_paths, portable_browser_executable
 from src.storage import get_storage
+from src.xianyu_login import has_session_cookies, page_login_state, wait_for_page_login
 
 _portable_runtime_paths = get_portable_runtime_paths()
 STATE_DIR = str(_portable_runtime_paths.data_path("state")) if _portable_runtime_paths is not None else "state"
@@ -92,7 +93,7 @@ def _filter_cookies_for_state(raw_cookies):
             continue
         expires = cookie.get("expires")
         if not isinstance(expires, (int, float)):
-            expires = 0
+            expires = -1
         clean_cookie = {
             "name": name,
             "value": value,
@@ -112,11 +113,8 @@ def _filter_cookies_for_state(raw_cookies):
     return cleaned_list
 
 def _has_login_cookies(cookies: list) -> bool:
-    """判断是否已拿到关键登录Cookie。"""
-    if not cookies:
-        return False
-    names = {cookie.get("name") for cookie in cookies if cookie.get("name")}
-    return bool(LOGIN_COOKIE_NAMES & names)
+    """仅检查会话凭据；保存前还必须确认页面已登录。"""
+    return has_session_cookies(cookies)
 
 def _build_account_payload(snapshot_data: dict, display_name: str) -> dict:
     """组装账号信息文件内容。"""
@@ -127,6 +125,7 @@ def _build_account_payload(snapshot_data: dict, display_name: str) -> dict:
         "risk_control_count": 0,
         "risk_control_history": [],
         "cookies": snapshot_data.get("cookies", []),
+        "origins": snapshot_data.get("origins", []),
         "env": snapshot_data.get("env"),
         "headers": snapshot_data.get("headers"),
         "page": snapshot_data.get("page"),
@@ -143,7 +142,7 @@ def _save_account_file(account_data: dict) -> str:
         existing_accounts = storage.get_user_platform_accounts(owner_id)
         state_data = {
             key: account_data.get(key)
-            for key in ("cookies", "env", "headers", "page", "storage")
+            for key in ("cookies", "origins", "env", "headers", "page", "storage")
         }
         created = storage.save_user_platform_account(owner_id, {
             "platform": "goofish",
@@ -185,7 +184,8 @@ async def _build_snapshot(context, page) -> dict:
             }
         },
         "headers": headers,
-        "cookies": standard_cookies
+        "cookies": standard_cookies,
+        "origins": full_state.get("origins", []),
     }
 
 async def _navigate_and_stabilize(page, target_url: str = "https://www.goofish.com/personal") -> None:
@@ -423,243 +423,39 @@ async def main():
             logger.info("=" * 50, extra={"event": "login_prompt"})
 
             try:
-                # 将Chrome的cookie sameSite值映射为Playwright兼容的值
-                def map_same_site_value(chrome_same_site):
-                    # Chrome对于没有SameSite属性的cookie返回None
-                    if chrome_same_site is None:
-                        return "Lax"  # 未指定cookie的默认值
-
-                    # 将Playwright的sameSite值映射为与Chrome插件一致的格式
-                    same_site_map = {
-                        "none": "None",
-                        "lax": "Lax",
-                        "strict": "Strict"
-                    }
-
-                    return same_site_map.get(chrome_same_site.lower(), "Lax")
-
-                # 更可靠的登录检测机制：
-                # 1. 等待登录iframe消失
-                # 2. 访问个人页面
-                # 3. 检查是否再次弹出登录frame，如果没有则登录成功
-                logger.info("正在等待登录完成...", extra={"event": "login_waiting"})
-
-                # 最多等待300秒完成登录
-                for total_attempt in range(600):  # 300秒 / 0.5秒间隔
-                    # 每2秒检测一次关键cookie，避免依赖页面元素变化
-                    if total_attempt % 4 == 0:
-                        try:
+                # 仅观察已有页面，未登录时不会仅凭 Cookie 或窗口消失保存账号。
+                deadline = asyncio.get_running_loop().time() + 300
+                logger.info("正在等待页面确认登录，请在浏览器内完成扫码或验证。", extra={"event": "login_waiting"})
+                while asyncio.get_running_loop().time() < deadline and not page.is_closed():
+                    if await page_login_state(page) == "authenticated":
+                        snapshot_data = await _build_snapshot(context, page)
+                        if _has_login_cookies(snapshot_data.get("cookies", [])):
+                            # 保留原有成功后的稳定等待，再次确认状态才允许保存。
+                            await page.wait_for_timeout(4000)
+                            await _navigate_and_stabilize(page)
                             snapshot_data = await _build_snapshot(context, page)
-                            if _has_login_cookies(snapshot_data.get("cookies", [])):
-                                logger.info(
-                                    "已检测到关键Cookie，等待4秒以获取更完整的状态...",
-                                    extra={"event": "login_cookie_detected", "delay_seconds": 4}
-                                )
-                                await page.wait_for_timeout(4000)
-                                await _navigate_and_stabilize(page)
-                                snapshot_data = await _build_snapshot(context, page)
-                                if not _has_login_cookies(snapshot_data.get("cookies", [])):
-                                    logger.warning(
-                                        "稳定后未检测到关键Cookie，继续等待登录完成",
-                                        extra={"event": "login_cookie_missing_after_stable"}
-                                    )
-                                    continue
+                            if (await wait_for_page_login(page)
+                                    and _has_login_cookies(snapshot_data.get("cookies", []))):
                                 display_name = f"自动获取账号_{datetime.now().strftime('%m%d_%H%M')}"
                                 account_data = _build_account_payload(snapshot_data, display_name)
                                 account_file_path = _save_account_file(account_data)
                                 logger.info(
-                                    f"已检测到登录Cookie，延迟保存到: {account_file_path}",
-                                    extra={
-                                        "event": "login_cookie_saved",
-                                        "account_file_path": account_file_path
-                                    }
+                                    f"闲鱼页面已确认登录，账号凭证已保存到: {account_file_path}",
+                                    extra={"event": "login_state_saved", "account_file_path": account_file_path},
                                 )
                                 login_successful = True
                                 break
-                        except Exception as e:
-                            logger.warning(
-                                "检测登录Cookie失败",
-                                extra={"event": "login_cookie_check_failed", "error": str(e)},
-                                exc_info=True
-                            )
-
-                    # 检查登录frame是否消失
-                    try:
-                        # 等待iframe出现或等待1秒
-                        await page.wait_for_selector("#alibaba-login-box", timeout=1000)
-                    except:
-                        # iframe消失了，尝试验证登录状态
-                        logger.info(
-                            "检测到登录iframe消失，正在验证登录状态...",
-                            extra={"event": "login_iframe_gone"}
-                        )
-
-                        try:
-                            # 刷新当前页面而不是访问个人页面，避免404错误
-                            await page.reload(timeout=10000)
-                            logger.info(
-                                "已刷新页面，正在检查登录状态...",
-                                extra={"event": "login_page_reloaded"}
-                            )
-
-                            # 检查是否再次弹出登录frame或页面上是否有登录相关元素
-                            login_incomplete = False
-
-                            # 检查登录frame是否出现
-                            try:
-                                await page.wait_for_selector("#alibaba-login-box", timeout=2000)
-                                login_incomplete = True
-                            except:
-                                pass
-
-                            # 如果iframe没出现，检查页面上的登录元素
-                            if not login_incomplete:
-                                # 在5秒内检查是否有登录按钮或立即登录悬浮框
-                                found_login_elements = False
-                                for i in range(10):  # 5秒 / 0.5秒间隔
-                                    # 检查右上角的登录按钮是否存在
-                                    try:
-                                        await page.wait_for_selector("a[href*='login']", timeout=100)
-                                        found_login_elements = True
-                                        break
-                                    except:
-                                        pass
-
-                                    # 检查页面下方的立即登录悬浮框是否存在
-                                    try:
-                                        await page.wait_for_selector("div[class*='login']", timeout=100)
-                                        found_login_elements = True
-                                        break
-                                    except:
-                                        pass
-
-                                    await page.wait_for_timeout(500)  # 等待500毫秒后再检查
-
-                                login_incomplete = found_login_elements
-
-                            if login_incomplete:
-                                logger.warning(
-                                    "页面仍需要登录，登录未完成",
-                                    extra={"event": "login_incomplete"}
-                                )
-                                # 可能需要点击登录按钮重新触发登录流程
-                                try:
-                                    await page.click("div.nick--RyNYtDXM", timeout=5000)
-                                    logger.info(
-                                        "已重新点击登录按钮",
-                                        extra={"event": "login_reclick"}
-                                    )
-                                except:
-                                    pass
-                            else:
-                                # 登录frame和登录元素都没有出现，登录成功
-                                logger.info(
-                                    "页面已登录，登录成功",
-                                    extra={"event": "login_success"}
-                                )
-
-                                await _navigate_and_stabilize(page)
-                                snapshot_data = await _build_snapshot(context, page)
-                                if not _has_login_cookies(snapshot_data.get("cookies", [])):
-                                    logger.warning(
-                                        "页面显示已登录但关键Cookie缺失，继续等待",
-                                        extra={"event": "login_cookie_missing_after_login"}
-                                    )
-                                    continue
-                                display_name = f"自动获取账号_{datetime.now().strftime('%m%d_%H%M')}"
-                                account_data = _build_account_payload(snapshot_data, display_name)
-                                account_file_path = _save_account_file(account_data)
-                                logger.info(
-                                    f"登录状态已成功保存到: {account_file_path}",
-                                    extra={
-                                        "event": "login_state_saved",
-                                        "account_file_path": account_file_path
-                                    }
-                                )
-
-                                if account_data.get("cookies"):
-                                    cookie_count = len(account_data["cookies"])
-                                    logger.info(
-                                        f"已保存 {cookie_count} 个Cookie",
-                                        extra={
-                                            "event": "login_cookie_count",
-                                            "cookie_count": cookie_count
-                                        }
-                                    )
-                                else:
-                                    logger.warning(
-                                        "保存的状态文件中Cookie数量为0，请检查登录状态",
-                                        extra={"event": "login_cookie_empty"}
-                                    )
-
-                                login_successful = True
-                                break
-
-                        except Exception as e:
-                            logger.error(
-                                "验证登录状态时出错",
-                                extra={"event": "login_state_verify_failed", "error": str(e)},
-                                exc_info=True
-                            )
-
-                    if login_successful:
-                        break
-
-                    await page.wait_for_timeout(500)  # 等待500毫秒后再检查
-
+                    await page.wait_for_timeout(500)
                 if not login_successful:
                     logger.warning(
-                        "登录超时，未成功完成登录",
-                        extra={"event": "login_timeout"}
+                        "未确认闲鱼登录成功，不保存账号。请重新打开登录窗口完成扫码或验证。",
+                        extra={"event": "login_unconfirmed_not_saved"},
                     )
-                    logger.info(
-                        "正在尝试最后一次保存状态...",
-                        extra={"event": "login_save_last_attempt"}
-                    )
-
-                    snapshot_data = await _build_snapshot(context, page)
-                    display_name = f"自动获取账号_{datetime.now().strftime('%m%d_%H%M')}"
-                    account_data = _build_account_payload(snapshot_data, display_name)
-                    account_file_path = _save_account_file(account_data)
-                    logger.info(
-                        f"登录状态已手动保存到: {account_file_path}",
-                        extra={
-                            "event": "login_state_saved_manual",
-                            "account_file_path": account_file_path
-                        }
-                    )
-
             except Exception as e:
                 logger.warning(
-                    "登录过程出错",
-                    extra={"event": "login_flow_error", "error": str(e)},
-                    exc_info=True
+                    "登录过程失败，未验证的状态不会保存为账号",
+                    extra={"event": "login_flow_error", "error_type": type(e).__name__},
                 )
-                logger.info(
-                    "正在尝试手动保存状态...",
-                    extra={"event": "login_save_manual_attempt"}
-                )
-
-                # 尝试手动保存状态
-                try:
-                    snapshot_data = await _build_snapshot(context, page)
-                    display_name = f"自动获取账号_{datetime.now().strftime('%m%d_%H%M')}"
-                    account_data = _build_account_payload(snapshot_data, display_name)
-                    account_file_path = _save_account_file(account_data)
-                    logger.info(
-                        f"登录状态已手动保存到: {account_file_path}",
-                        extra={
-                            "event": "login_state_saved_manual",
-                            "account_file_path": account_file_path
-                        }
-                    )
-                except Exception as save_error:
-                    logger.error(
-                        "手动保存状态失败",
-                        extra={"event": "login_save_manual_failed", "error": str(save_error)},
-                        exc_info=True
-                    )
-
         except Exception as e:
             logger.error(
                 "页面加载或登录流程出错",

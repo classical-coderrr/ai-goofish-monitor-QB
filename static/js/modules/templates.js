@@ -180,6 +180,8 @@ var templates = {
                                 <option value="fetcher" selected>运行日志</option>
                                 <option value="system">系统日志</option>
                                 <option value="error">错误日志</option>
+                                <option value="dewu_diagnostic">得物诊断日志</option>
+                                <option value="detail">详细日志</option>
                             </select>
                         </div>
                         <div class="filter-group">
@@ -216,6 +218,7 @@ var templates = {
                         </div>
                     </div>
                 </div>
+                <div id="log-display-notice">仅显示最近 100 条，异常原文可导出查看。</div>
                 <pre id="log-content-container">正在加载日志...</pre>
             </section>`,
     notifications: () => `

@@ -91,6 +91,11 @@ class AccountCookieStatusTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["count"], 0)
         self.assertEqual(storage.deleted, [])
 
+    async def test_token_only_and_empty_session_values_are_unknown(self):
+        detect = self.ns["_detect_cookie_status"]
+        self.assertEqual(detect([{"name": "_m_h5_tk", "value": "fixture", "expires": time.time() + 3600}]), "unknown")
+        self.assertEqual(detect([{"name": "cookie2", "value": "", "expires": time.time() + 3600}]), "unknown")
+
     async def test_mixed_or_unrecognized_login_cookies_are_not_called_expired(self):
         now = time.time()
         detect = self.ns["_detect_cookie_status"]

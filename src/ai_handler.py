@@ -10,6 +10,7 @@ from datetime import datetime
 
 import requests
 from src.ai_response import AIResponseContentError, extract_analysis_candidate
+from src.log_context import contextual_print as print
 
 # 设置标准输出编码为UTF-8，解决Windows控制台编码问题
 if sys.platform.startswith('win'):

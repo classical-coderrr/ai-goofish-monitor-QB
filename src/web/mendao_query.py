@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import re
+import time
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -14,6 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from src.logging_config import get_logger
+from src.log_context import log_context
 from src.web.auth import can_access_page
 from src.web.mendao_credential import CredentialReadError, load_mendao_headers
 from src.web.user_manager import get_current_user_required
@@ -230,23 +232,33 @@ async def query_live(article_no: str, size: str | None = None, days: list[int] |
             method, path = ROUTES[route]
             signed_text = "".join(key + str(params[key]) for key in sorted(params)) + suffix
             sign = hashlib.md5(signed_text.encode("utf-8")).hexdigest()
+            started = time.monotonic()
+            safe_params = {key: value for key, value in params.items() if key in {"articleNo", "skuId", "spuId", "day", "page", "pageSize", "keyword"}}
+            def diagnostic(http_status=None, status=None, error=None):
+                logger.debug("得物请求：步骤=%s，方法=%s，参数=%s，耗时毫秒=%.0f，HTTP=%s，状态=%s，错误=%s",
+                             route, method, safe_params, (time.monotonic() - started) * 1000,
+                             http_status, status, error, extra={"diagnostic": True, "stage": "得物比较"})
             try:
-                response = await client.request(method, BASE_URL + path,
-                                                params={"sign": sign, **params} if method == "GET" else {"sign": sign},
-                                                headers=headers, json=params if method == "POST" else None)
+                with log_context(dewu_request=True):
+                    response = await client.request(method, BASE_URL + path,
+                                                    params={"sign": sign, **params} if method == "GET" else {"sign": sign},
+                                                    headers=headers, json=params if method == "POST" else None)
                 payload = response.json()
             except (httpx.HTTPError, ValueError) as exc:
-                logger.error("得物接口请求失败：步骤=%s，错误=%s", route, type(exc).__name__)
+                diagnostic(error=type(exc).__name__)
                 raise MendaoQueryError("NETWORK_ERROR", "得物接口请求失败或返回了无效数据。") from exc
+            except asyncio.CancelledError:
+                diagnostic(error="CancelledError")
+                raise
             raw_status = payload.get("status", payload.get("code")) if isinstance(payload, dict) else None
             try:
                 status = int(raw_status)
             except (TypeError, ValueError):
                 status = None
+            diagnostic(response.status_code, status)
             if response.status_code != 200 or status != 200:
                 code = "AUTH_EXPIRED" if status == 700 else "VERIFICATION_REQUIRED" if status == 485 else "API_ERROR"
                 messages = {"AUTH_EXPIRED": "登录凭证已失效，请重新登录更新。", "VERIFICATION_REQUIRED": "接口要求在官方客户端完成验证。", "API_ERROR": "得物接口未返回成功数据。"}
-                logger.warning("得物接口返回失败：步骤=%s，HTTP=%s，状态=%s", route, response.status_code, status)
                 raise MendaoQueryError(code, messages[code])
             return payload
 
@@ -261,6 +273,7 @@ async def query_mendao(data: QueryInput, user: dict = Depends(get_current_user_r
     try:
         return await query_live(data.articleNo, data.size, data.days)
     except MendaoQueryError as exc:
+        logger.warning("得物查询结束：%s", exc.code, extra={"stage": "得物比较"})
         status_code = 422 if exc.code in ("INVALID_ARTICLE", "INVALID_SIZE", "INVALID_PERIOD") else 404 if exc.code in ("PRODUCT_NOT_FOUND", "SIZE_NOT_FOUND") else 503 if exc.code in ("CREDENTIAL_UNAVAILABLE", "SIGNING_UNAVAILABLE", "AUTH_EXPIRED", "VERIFICATION_REQUIRED") else 502
         raise HTTPException(status_code=status_code, detail={"code": exc.code, "message": str(exc)}) from exc
     except asyncio.TimeoutError as exc:

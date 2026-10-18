@@ -7,6 +7,7 @@ var navPagePermissionPromise = null;
 var navStatsRefreshTimer = null;
 var navStatsLoading = false;
 var navMendaoCachedSection = null;
+var navRequestRevision = 0;
 const NAV_STATS_REFRESH_INTERVAL_MS = 30000;
 
 function setSidebarCountBadge(elementId, count) {
@@ -128,6 +129,8 @@ async function ensureNavPagePermissionsLoaded() {
 }
 
 async function navigateTo(hash) {
+    const requestRevision = ++navRequestRevision;
+    if (typeof deactivateLogsView === 'function') deactivateLogsView();
     if (typeof deactivatePromptWorkflowView === 'function') deactivatePromptWorkflowView();
     if (articleRecognitionRefreshInterval) {
         clearInterval(articleRecognitionRefreshInterval);
@@ -150,6 +153,7 @@ async function navigateTo(hash) {
         resultsRefreshInterval = null;
     }
     await ensureNavPagePermissionsLoaded();
+    if (requestRevision !== navRequestRevision) return;
     applyNavigationPermissions();
 
     const rawSectionId = hash.substring(1) || 'tasks';

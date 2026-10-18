@@ -16,6 +16,7 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from src.logging_config import get_logger
+from src.log_pipeline import start_output_receiver, drain_output, track_monitor
 from src.config import CONFIG_FILE
 from src.notifier import notifier
 from src.portable.app_paths import (
@@ -407,6 +408,7 @@ async def start_task_process(
     owner_id: Optional[str] = None,
 ):
     """启动任务子进程。"""
+    from src.log_operations import begin_operation, finish_operation
     process_key = _make_process_key(task_id, task_name, owner_id)
     existing_process = fetcher_processes.get(process_key)
     if existing_process and existing_process.returncode is None:
@@ -417,16 +419,8 @@ async def start_task_process(
         return
 
     runtime_config_path = None
-    log_file_handle = None
+    operation_id = None
     try:
-        log_dir = (
-            str(_portable_runtime_paths.data_path("logs"))
-            if _portable_runtime_paths is not None
-            else "logs"
-        )
-        os.makedirs(log_dir, exist_ok=True)
-        log_file_handle = open(os.path.join(log_dir, "fetcher.log"), "a", encoding="utf-8")
-
         collector_arguments = ["--task-name", task_name, "--start-reason", "manual"]
         cmd = portable_worker_command("collector", collector_arguments) or [
             sys.executable, "-u", "collector.py", *collector_arguments,
@@ -434,6 +428,9 @@ async def start_task_process(
         child_env = os.environ.copy()
         child_env["PYTHONIOENCODING"] = "utf-8"
         child_env["PYTHONUTF8"] = "1"
+        child_env["GOOFISH_MANAGED_LOGGING"] = "1"
+        operation_id = begin_operation(task_name, "采集", owner_id=owner_id)
+        child_env["GOOFISH_LOG_OPERATION_ID"] = operation_id
 
         if owner_id:
             runtime_config_path = await _build_runtime_task_config(owner_id, task_name)
@@ -457,27 +454,30 @@ async def start_task_process(
         preexec_fn = os.setsid if sys.platform != "win32" else None
         process = await asyncio.create_subprocess_exec(
             *cmd,
-            stdout=log_file_handle,
-            stderr=log_file_handle,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
             preexec_fn=preexec_fn,
             env=child_env,
             cwd=str(_portable_runtime_paths.data_root) if _portable_runtime_paths is not None else None,
         )
 
-        fetcher_processes[process_key] = process
-        await update_task_running_status(task_id, True, process.pid, owner_id=owner_id, task_name=task_name)
+        process._log_operation_id = operation_id
+        start_output_receiver(process, task_name)
 
-        logger.info(
-            f"任务已启动: {task_name}, PID={process.pid}",
-            extra={"event": "task_started", "task_name": task_name, "pid": process.pid, "owner_id": owner_id},
-        )
+        fetcher_processes[process_key] = process
+        start_recorded = asyncio.Event()
 
         async def _monitor_process():
+            drained = False
             try:
+                await start_recorded.wait()
                 await process.wait()
-                logger.info(
+                await drain_output(process)
+                drained = True
+                logger.log(
+                    20 if process.returncode == 0 else 40,
                     f"任务进程结束: {task_name}, returncode={process.returncode}",
-                    extra={"event": "task_ended", "task_name": task_name, "owner_id": owner_id},
+                    extra={"event": "task_ended", "task_name": task_name, "owner_id": owner_id, "operation_id": operation_id},
                 )
             finally:
                 await update_task_running_status(
@@ -493,20 +493,26 @@ async def start_task_process(
                     except Exception:
                         pass
 
+                finish_operation(operation_id, success=drained and process.returncode == 0)
+
         monitor_task = asyncio.create_task(_monitor_process())
+        track_monitor(monitor_task)
         if _portable_runtime_paths is not None:
             from src.portable.web_runtime import register_portable_background_task
             register_portable_background_task(monitor_task)
+        try:
+            await update_task_running_status(task_id, True, process.pid, owner_id=owner_id, task_name=task_name)
+            logger.info(
+                f"任务已启动: {task_name}, PID={process.pid}",
+                extra={"event": "task_started", "task_name": task_name, "pid": process.pid, "owner_id": owner_id, "operation_id": operation_id},
+            )
+        finally:
+            start_recorded.set()
     except HTTPException:
         raise
     except Exception as exc:
+        finish_operation(operation_id, result="采集启动或状态记录失败")
         raise HTTPException(status_code=500, detail=f"启动任务失败: {exc}") from exc
-    finally:
-        if log_file_handle:
-            try:
-                log_file_handle.close()
-            except Exception:
-                pass
 
 
 async def stop_task_process(
@@ -559,6 +565,8 @@ async def stop_task_process(
         fetcher_processes.pop(process_key, None)
         return
 
+    from src.log_operations import finish_operation
+    finish_operation(getattr(process, "_log_operation_id", None), pending=True, result="用户停止采集")
     try:
         if sys.platform == "win32":
             _terminate_pid(process.pid)
@@ -574,6 +582,7 @@ async def stop_task_process(
 
         try:
             await asyncio.wait_for(process.wait(), timeout=10)
+            await drain_output(process)
         except asyncio.TimeoutError:
             logger.warning(
                 f"停止任务等待超时，已强制终止: {resolved_task_name}",

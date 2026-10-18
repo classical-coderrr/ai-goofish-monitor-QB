@@ -1,4 +1,5 @@
 import os
+import asyncio
 import json
 import re
 import aiofiles
@@ -9,6 +10,8 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import JSONResponse
 
 from src.logging_config import get_logger
+from src.log_reader import read_logs
+from src.log_pipeline import clear_log
 from src.portable.app_paths import get_portable_runtime_paths
 
 # 获取logger
@@ -25,6 +28,8 @@ if _portable_paths is not None:
 LEGACY_LOG_FILE = os.path.join(LOG_DIR, "fetcher.log")
 SYSTEM_LOG_FILE = os.path.join(LOG_DIR, "system.log")
 ERROR_LOG_FILE = os.path.join(LOG_DIR, "error.log")
+DEWU_LOG_FILE = os.path.join(LOG_DIR, "dewu_diagnostic.log")
+DETAIL_LOG_FILE = os.path.join(LOG_DIR, "detail.log")
 TASKS_LOG_DIR = os.path.join(LOG_DIR, "tasks")
 
 
@@ -52,8 +57,10 @@ async def get_logs(
     from_pos: int = 0,
     task_name: str = None,
     limit: int = 100,
-    file: str = Query("fetcher", description="日志文件: fetcher/system/error"),
-    level: str = Query(None, description="日志等级筛选: DEBUG/INFO/WARNING/ERROR/CRITICAL")
+    file: str = Query("fetcher", description="日志文件: fetcher/system/error/dewu_diagnostic/detail"),
+    level: str = Query(None, description="日志等级筛选: DEBUG/INFO/WARNING/ERROR/CRITICAL"),
+    cursor: Optional[str] = None,
+    tail: bool = False,
 ):
     """
     获取日志文件内容。
@@ -71,59 +78,20 @@ async def get_logs(
         log_file_path = SYSTEM_LOG_FILE
     elif file == "error":
         log_file_path = ERROR_LOG_FILE
+    elif file == "dewu_diagnostic":
+        log_file_path = DEWU_LOG_FILE
+    elif file == "detail":
+        log_file_path = DETAIL_LOG_FILE
     else:
         log_file_path = LEGACY_LOG_FILE
     
-    if not os.path.exists(log_file_path):
-        return JSONResponse(content={"new_content": "日志文件不存在或尚未创建。", "new_pos": 0})
-
     try:
-        async with aiofiles.open(log_file_path, 'rb') as f:
-            await f.seek(0, os.SEEK_END)
-            file_size = await f.tell()
-
-            if from_pos >= file_size:
-                return {"new_content": "", "new_pos": file_size}
-
-            await f.seek(from_pos)
-            new_bytes = await f.read()
-
-        new_content = new_bytes.decode('utf-8', errors='replace')
-        new_content = _strip_ansi(new_content)
-        
-        # 按行分割
-        lines = [line for line in new_content.split('\n') if line.strip()]
-
-        # 任务名称筛选
-        if task_name and task_name.strip():
-            filtered_lines = []
-            for line in lines:
-                if task_name == '系统':
-                    if '[系统]' in line or '"service": "system"' in line or '"service": "web"' in line:
-                        filtered_lines.append(line)
-                else:
-                    if task_name in line or task_name.lower() in line.lower():
-                        filtered_lines.append(line)
-            lines = filtered_lines
-        
-        # 等级筛选
-        if level and level.strip():
-            level_upper = level.upper()
-            filtered_lines = []
-            for line in lines:
-                # 支持传统格式 [INFO] 和 JSON格式 "level": "INFO"
-                if f'[{level_upper}]' in line or f'"level": "{level_upper}"' in line:
-                    filtered_lines.append(line)
-            lines = filtered_lines
-        
-        # 限制返回的行数，保留最新的N条
-        if limit > 0 and len(lines) > limit:
-            lines = lines[-limit:]
-        
-        new_content = '\n'.join(lines)
-
-        return {"new_content": new_content, "new_pos": file_size}
-
+        return await asyncio.to_thread(
+            read_logs, log_file_path, file, from_pos=from_pos, limit=limit,
+            cursor=cursor, tail=tail, task_name=task_name, level=level,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
         logger.error(f"读取日志文件时出错: {e}", extra={"event": "log_read_error", "file": file})
         return JSONResponse(
@@ -141,7 +109,9 @@ async def list_log_files():
     for name, path in [
         ("fetcher", LEGACY_LOG_FILE),
         ("system", SYSTEM_LOG_FILE),
-        ("error", ERROR_LOG_FILE)
+        ("error", ERROR_LOG_FILE),
+        ("dewu_diagnostic", DEWU_LOG_FILE),
+        ("detail", DETAIL_LOG_FILE),
     ]:
         if os.path.exists(path):
             stat = os.stat(path)
@@ -218,6 +188,10 @@ async def clear_logs(file: str = Query("fetcher", description="要清空的日�
         log_file_path = SYSTEM_LOG_FILE
     elif file == "error":
         log_file_path = ERROR_LOG_FILE
+    elif file == "dewu_diagnostic":
+        log_file_path = DEWU_LOG_FILE
+    elif file == "detail":
+        log_file_path = DETAIL_LOG_FILE
     else:
         log_file_path = LEGACY_LOG_FILE
     
@@ -225,8 +199,7 @@ async def clear_logs(file: str = Query("fetcher", description="要清空的日�
         return {"message": "日志文件不存在，无需清空。"}
 
     try:
-        async with aiofiles.open(log_file_path, 'w', encoding='utf-8') as f:
-            await f.write("")
+        await asyncio.to_thread(clear_log, log_file_path)
         logger.info(f"已清空日志文件: {file}", extra={"event": "log_cleared", "file": file})
         return {"message": f"日志 {file} 已成功清空。"}
     except Exception as e:
@@ -243,8 +216,7 @@ async def clear_task_logs(task_id: int):
         return {"message": f"任务 {task_id} 的日志文件不存在"}
     
     try:
-        async with aiofiles.open(task_log_path, 'w', encoding='utf-8') as f:
-            await f.write("")
+        await asyncio.to_thread(clear_log, task_log_path)
         logger.info(f"已清空任务日志: task_{task_id}", extra={"event": "task_log_cleared", "task_id": task_id})
         return {"message": f"任务 {task_id} 的日志已成功清空。"}
     except Exception as e:

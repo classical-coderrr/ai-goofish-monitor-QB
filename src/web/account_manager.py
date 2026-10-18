@@ -107,7 +107,8 @@ def _detect_cookie_status(cookies: List[Dict[str, Any]], current_time: Optional[
         return "expired"
     if expired_count:
         return "unknown"
-    return "valid"
+    from src.xianyu_login import has_session_cookies
+    return "valid" if has_session_cookies(cookies, current_time) else "unknown"
 
 
 def _is_account_expired(cookies: list, current_time: float) -> bool:
@@ -264,6 +265,7 @@ def _normalize_state_payload(raw_payload: Dict[str, Any], state_data: Optional[D
 
     return {
         "cookies": cookies,
+        "origins": raw_payload.get("origins") if isinstance(raw_payload.get("origins"), list) else [],
         "env": env,
         "headers": headers,
         "page": page,
@@ -283,7 +285,7 @@ def _extract_state_payload_from_state_content(state_content: str) -> Tuple[Dict[
     elif isinstance(state_data, dict):
         cookies = state_data.get("cookies", [])
         raw_payload["cookies"] = cookies if isinstance(cookies, list) else []
-        for key in ("env", "headers", "page", "storage"):
+        for key in ("env", "headers", "page", "storage", "origins"):
             if key in state_data:
                 raw_payload[key] = state_data.get(key)
     else:
@@ -331,11 +333,11 @@ def _extract_state_payload_from_storage_account(account: Dict[str, Any]) -> Dict
         cookies = parsed_state.get("cookies", [])
         if isinstance(cookies, list):
             raw_payload["cookies"] = cookies
-        for key in ("env", "headers", "page", "storage"):
+        for key in ("env", "headers", "page", "storage", "origins"):
             if key in parsed_state:
                 raw_payload[key] = parsed_state.get(key)
 
-    for key in ("env", "headers", "page", "storage"):
+    for key in ("env", "headers", "page", "storage", "origins"):
         if key not in raw_payload and account.get(key) is not None:
             raw_payload[key] = account.get(key)
 
@@ -703,7 +705,7 @@ async def test_account_cookie(name: str, request: Request):
         return {"valid": False, "status": status, "message": f"账号 '{name}' 的登录Cookie已过期"}
     if status == "unknown":
         return {"valid": False, "status": status, "message": f"账号 '{name}' 的登录Cookie状态无法确定，请检查账号登录状态"}
-    return {"valid": True, "status": status, "message": f"账号 '{name}' 的登录Cookie看起来有效"}
+    return {"valid": True, "status": status, "message": f"账号 '{name}' 的会话Cookie预检通过；实际闲鱼登录状态将在采集页面确认"}
 
 
 @router.post("/api/accounts/{name}/repair-cookie")
@@ -994,6 +996,7 @@ async def get_account_state_for_scraper(name: str, user_id: Optional[str] = None
         state_payload = _extract_state_payload_from_storage_account(account)
         return {
             "cookies": state_payload.get("cookies", []),
+            "origins": state_payload.get("origins", []),
             "env": state_payload.get("env"),
             "headers": state_payload.get("headers"),
             "page": state_payload.get("page"),
@@ -1005,6 +1008,7 @@ async def get_account_state_for_scraper(name: str, user_id: Optional[str] = None
     await write_account_file(name, data)
     return {
         "cookies": data.get("cookies", []),
+        "origins": data.get("origins", []),
         "env": data.get("env"),
         "headers": data.get("headers"),
         "page": data.get("page"),

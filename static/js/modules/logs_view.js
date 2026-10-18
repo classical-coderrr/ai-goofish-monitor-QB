@@ -1,6 +1,16 @@
 // 日志视图 - 增强版
+var logsViewCleanup = null;
+
+function deactivateLogsView() {
+    const cleanup = logsViewCleanup;
+    logsViewCleanup = null;
+    if (cleanup) cleanup();
+}
+
 async function initializeLogsView() {
+    deactivateLogsView();
     const logContainer = document.getElementById('log-content-container');
+    if (!logContainer) return;
     const refreshBtn = document.getElementById('refresh-logs-btn');
     const autoRefreshCheckbox = document.getElementById('auto-refresh-logs-checkbox');
     const clearBtn = document.getElementById('clear-logs-btn');
@@ -10,16 +20,59 @@ async function initializeLogsView() {
     const levelFilter = document.getElementById('log-level-filter');
     const exportBtn = document.getElementById('export-logs-btn');
     let currentLogSize = 0;
+    let currentCursor = null;
+    let revision = 0;
+    let reading = false;
+    let refreshPending = false;
+    let backlogTimer = null;
+    let needsTail = true;
     let hasRenderedContent = false;
     let lastRenderedLevel = '';
+    let disposed = false;
+    let ownInterval = null;
+    let requestController = null;
+    let lastActivityAt = Date.now();
+    let initialized = false;
+    const resumeGapMs = 30000;
+    const displayNotice = document.getElementById('log-display-notice');
+    const displayLimit = () => Math.min(1000, Math.max(1, parseInt(limitFilter ? limitFilter.value : 100) || 100));
 
-    const escapeHtml = (text) => {
-        return text
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;')
-            .replace(/'/g, '&#39;');
+    const stopPolling = () => {
+        if (backlogTimer !== null) clearTimeout(backlogTimer);
+        backlogTimer = null;
+        if (ownInterval !== null) clearInterval(ownInterval);
+        if (logRefreshInterval === ownInterval) logRefreshInterval = null;
+        ownInterval = null;
+    };
+    const invalidateRead = () => {
+        revision += 1;
+        refreshPending = false;
+        needsTail = true;
+        currentCursor = null;
+        currentLogSize = 0;
+        if (requestController) requestController.abort();
+    };
+    const suspend = () => {
+        stopPolling();
+        invalidateRead();
+    };
+    const visible = () => !disposed && logContainer.isConnected !== false && !document.hidden;
+    const resume = () => {
+        if (!initialized || !visible()) return;
+        autoRefreshHandler();
+        if (autoRefreshCheckbox.checked) void updateLogs(true);
+    };
+    const visibilityChanged = () => document.hidden ? suspend() : resume();
+    document.addEventListener('visibilitychange', visibilityChanged);
+    window.addEventListener('pagehide', suspend);
+    window.addEventListener('pageshow', resume);
+    logsViewCleanup = () => {
+        disposed = true;
+        suspend();
+        document.removeEventListener('visibilitychange', visibilityChanged);
+        window.removeEventListener('pagehide', suspend);
+        window.removeEventListener('pageshow', resume);
+        logContainer.replaceChildren();
     };
 
     const isSeparatorLine = (line) => {
@@ -69,11 +122,17 @@ async function initializeLogsView() {
         return '';
     };
 
-    const buildLogHtml = (rawText, lastLevel = '') => {
-        if (!rawText) return '';
+    const appendLogLines = (rawText, replace = false) => {
+        if (replace || !hasRenderedContent) {
+            logContainer.replaceChildren();
+            lastRenderedLevel = '';
+        }
+        if (!rawText) return;
         const rawLines = rawText.split('\n');
-        let previousLevel = lastLevel;
-        const htmlLines = rawLines.map((line) => {
+        let previousLevel = lastRenderedLevel;
+        const oldHeight = logContainer.scrollHeight;
+        const oldTop = logContainer.scrollTop;
+        for (const line of rawLines) {
             const detectedLevel = detectLogLevel(line);
             let effectiveLevel = detectedLevel;
             if (!effectiveLevel && previousLevel && previousLevel !== 'separator') {
@@ -83,13 +142,51 @@ async function initializeLogsView() {
                 previousLevel = detectedLevel;
             }
             const levelClass = effectiveLevel ? ` log-level-${effectiveLevel}` : '';
-            const safeLine = escapeHtml(line);
-            return `<span class="log-line${levelClass}">${safeLine}</span>`;
-        });
-        return { html: htmlLines.join('<br>'), lastLevel: previousLevel };
+            const node = document.createElement('span');
+            node.className = `log-line${levelClass}`;
+            node.style.display = 'block';
+            node.style.minHeight = '1em';
+            node.textContent = line;
+            logContainer.appendChild(node);
+        }
+        const limit = displayLimit();
+        const appendedHeight = logContainer.scrollHeight;
+        while (logContainer.childElementCount > limit) {
+            logContainer.firstElementChild.remove();
+        }
+        // 淘汰上方节点时保持当前阅读位置；底部跟随仍由请求前的判断决定。
+        const removedHeight = Math.max(0, appendedHeight - logContainer.scrollHeight);
+        if (oldHeight && removedHeight) logContainer.scrollTop = Math.max(0, oldTop - removedHeight);
+        lastRenderedLevel = previousLevel;
+        hasRenderedContent = true;
+        if (displayNotice) displayNotice.textContent = `仅显示最近 ${limit} 条，异常原文可导出查看。`;
     };
 
     const updateLogs = async (isFullRefresh = false) => {
+        if (!visible()) return;
+        // 标签页节流或电脑休眠可能没有触发隐藏事件，长时间未读取也重新取最近记录。
+        if (Date.now() - lastActivityAt > resumeGapMs) {
+            isFullRefresh = true;
+            if (requestController) requestController.abort();
+        }
+        lastActivityAt = Date.now();
+        if (displayNotice) displayNotice.textContent = `仅显示最近 ${displayLimit()} 条，异常原文可导出查看。`;
+        if (isFullRefresh) {
+            revision += 1;
+            refreshPending = true;
+            needsTail = true;
+            currentCursor = null;
+            currentLogSize = 0;
+            if (backlogTimer) clearTimeout(backlogTimer);
+        }
+        if (reading) return;
+        reading = true;
+        isFullRefresh = refreshPending || needsTail;
+        refreshPending = false;
+        const requestRevision = revision;
+        const controller = new AbortController();
+        requestController = controller;
+        try {
         // 对于增量更新，在添加新内容之前检查用户是否在底部。
         const shouldAutoScroll = isFullRefresh || (logContainer.scrollHeight - logContainer.clientHeight <= logContainer.scrollTop + 5);
         const selectedTaskName = taskFilter ? taskFilter.value : '';
@@ -108,16 +205,45 @@ async function initializeLogsView() {
             selectedTaskName,
             parseInt(limitFilter ? limitFilter.value : 100),
             selectedFile,
-            selectedLevel
+            selectedLevel,
+            currentCursor,
+            isFullRefresh,
+            controller.signal
         );
+
+        if (requestRevision !== revision || !visible() || controller.signal.aborted) return;
+        if (Date.now() - lastActivityAt > resumeGapMs) {
+            lastActivityAt = Date.now();
+            invalidateRead();
+            refreshPending = true;
+            return;
+        }
+        if (logData.failed) {
+            Notification.error(logData.new_content.trim());
+            return;
+        }
+        if (logData.reset_reason) {
+            const reasons = {
+                cleared: '日志已被清空，正在读取新记录。',
+                truncated: '日志文件已截断或改写，正在从头继续读取。',
+                history_unavailable: '部分历史日志已不在轮转保留范围内，正在读取仍保留的记录。',
+                auto_pruned: '正常过程日志已自动清理，正在重新加载最近记录。'
+            };
+            Notification.info(reasons[logData.reset_reason] || '日志读取范围已变化。');
+            if (logData.reset_reason === 'auto_pruned') {
+                revision += 1;
+                refreshPending = true;
+                needsTail = true;
+                currentCursor = null;
+                currentLogSize = 0;
+                return;
+            }
+        }
 
         if (isFullRefresh) {
             // 如果日志为空，显示消息而不是空白屏幕。
             if (logData.new_content) {
-                const rendered = buildLogHtml(logData.new_content, '');
-                logContainer.innerHTML = rendered.html;
-                lastRenderedLevel = rendered.lastLevel;
-                hasRenderedContent = true;
+                appendLogLines(logData.new_content, true);
             } else {
                 logContainer.textContent = '日志为空，等待内容...';
                 hasRenderedContent = false;
@@ -125,24 +251,28 @@ async function initializeLogsView() {
             }
         } else if (logData.new_content) {
             // 如果它正在显示空消息，替换它。
-            const rendered = buildLogHtml(logData.new_content, lastRenderedLevel);
-            if (!hasRenderedContent || logContainer.textContent === '正在加载...' || logContainer.textContent === '日志为空，等待内容...') {
-                logContainer.innerHTML = rendered.html;
-                hasRenderedContent = true;
-            } else {
-                logContainer.innerHTML += `<br>${rendered.html}`;
-            }
-            lastRenderedLevel = rendered.lastLevel;
+            appendLogLines(logData.new_content);
         }
         currentLogSize = logData.new_pos;
+        currentCursor = logData.next_cursor;
+        needsTail = false;
+        lastActivityAt = Date.now();
 
         // 如果是完全刷新或用户已经在底部，则滚动到底部。
         if (shouldAutoScroll) {
             logContainer.scrollTop = logContainer.scrollHeight;
         }
+        if (logData.has_more && autoRefreshCheckbox.checked) {
+            backlogTimer = setTimeout(() => { backlogTimer = null; return updateLogs(false); }, 50);
+        }
+        } catch (error) {
+            console.error('更新日志失败:', error);
+        } finally {
+            if (requestController === controller) requestController = null;
+            reading = false;
+            if (refreshPending && visible()) void updateLogs(false);
+        }
     };
-
-    refreshBtn.addEventListener('click', () => updateLogs(true));
 
     // 条数筛选器change事件
     if (limitFilter) {
@@ -183,7 +313,9 @@ async function initializeLogsView() {
         const fileNames = {
             'fetcher': '运行日志',
             'system': '系统日志',
-            'error': '错误日志'
+            'error': '错误日志',
+            'dewu_diagnostic': '得物诊断日志',
+            'detail': '详细日志'
         };
         const confirmResult = await Notification.confirm(`你确定要清空${fileNames[selectedFile] || selectedFile}吗？此操作不可恢复。`);
         if (confirmResult.isConfirmed) {
@@ -201,6 +333,7 @@ async function initializeLogsView() {
 
         // 从服务器获取所有任务
         const tasks = await fetchTasks();
+        if (disposed || logContainer.isConnected === false) return;
 
         if (tasks && tasks.length > 0) {
             // 获取唯一任务名称
@@ -244,28 +377,27 @@ async function initializeLogsView() {
 
     // 初始化日志视图时填充任务筛选器
     await populateTaskFilter();
+    if (disposed || logContainer.isConnected === false) return;
 
     // 点击刷新按钮时也填充任务筛选器
     refreshBtn.addEventListener('click', async () => {
+        const refresh = updateLogs(true);
         await populateTaskFilter();
-        updateLogs(true);
+        await refresh;
     });
 
     const autoRefreshHandler = () => {
-        if (autoRefreshCheckbox.checked) {
-            if (logRefreshInterval) clearInterval(logRefreshInterval);
-            logRefreshInterval = setInterval(() => updateLogs(false), 1000);
-        } else {
-            if (logRefreshInterval) {
-                clearInterval(logRefreshInterval);
-                logRefreshInterval = null;
-            }
+        stopPolling();
+        if (visible() && autoRefreshCheckbox.checked) {
+            ownInterval = setInterval(() => updateLogs(false), 1000);
+            logRefreshInterval = ownInterval;
         }
     };
 
     autoRefreshCheckbox.addEventListener('change', autoRefreshHandler);
 
     // 默认启用自动刷新
+    initialized = true;
     autoRefreshCheckbox.checked = true;
     autoRefreshHandler();
     await updateLogs(true);

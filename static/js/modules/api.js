@@ -738,7 +738,7 @@ async function sendNotification(itemData) {
     }
 }
 
-async function fetchLogs(fromPos = 0, taskName = '', limit = 100, file = 'fetcher', level = '') {
+async function fetchLogs(fromPos = 0, taskName = '', limit = 100, file = 'fetcher', level = '', cursor = null, tail = false, signal = undefined) {
     try {
         const params = new URLSearchParams({
             from_pos: fromPos,
@@ -751,14 +751,17 @@ async function fetchLogs(fromPos = 0, taskName = '', limit = 100, file = 'fetche
         if (level) {
             params.append('level', level);
         }
-        const response = await fetch(`/api/logs?${params}`);
+        if (cursor) params.append('cursor', cursor);
+        if (tail) params.append('tail', 'true');
+        const response = await fetch(`/api/logs?${params}`, { signal, cache: 'no-store' });
         if (!response.ok) {
             throw new Error(`HTTP error! status: ${response.status}`);
         }
         return await response.json();
     } catch (error) {
+        if (error.name === 'AbortError') return { aborted: true };
         console.error("无法获取日志:", error);
-        return { new_content: `\n加载日志失败: ${error.message}`, new_pos: fromPos };
+        return { new_content: `\n加载日志失败: ${error.message}`, new_pos: fromPos, failed: true };
     }
 }
 

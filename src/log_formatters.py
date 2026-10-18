@@ -35,6 +35,9 @@ class JSONLinesFormatter(logging.Formatter):
             log_data['task_id'] = record.task_id
         if hasattr(record, 'task_name'):
             log_data['task_name'] = record.task_name
+        for key in ("item_id", "stage", "operation_id", "owner_id", "recommended_count", "end_reason"):
+            if getattr(record, key, None):
+                log_data[key] = getattr(record, key)
         if hasattr(record, 'account'):
             log_data['account'] = record.account
         if hasattr(record, 'request_id'):
@@ -47,6 +50,8 @@ class JSONLinesFormatter(logging.Formatter):
         # 添加异常信息
         if record.exc_info:
             log_data['error'] = self.formatException(record.exc_info)
+        elif record.exc_text:
+            log_data['error'] = record.exc_text
         
         return json.dumps(log_data, ensure_ascii=False)
 
@@ -64,10 +69,14 @@ class ColoredConsoleFormatter(logging.Formatter):
         'RESET': '\033[0m'        # 重置
     }
     
+    def __init__(self, use_color=True):
+        super().__init__()
+        self.use_color = use_color
+
     def _should_use_color(self) -> bool:
         """仅在终端环境启用颜色，避免输出到文件时带ANSI码"""
         try:
-            return sys.stderr.isatty() or sys.stdout.isatty()
+            return self.use_color and (sys.stderr.isatty() or sys.stdout.isatty())
         except Exception:
             return False
 
@@ -94,6 +103,11 @@ class ColoredConsoleFormatter(logging.Formatter):
             parts.append(f"[{record.service}]")
         else:
             parts.append("[系统]")
+
+        if getattr(record, "item_id", None):
+            parts.append(f"[商品{record.item_id}]")
+        if getattr(record, "stage", None):
+            parts.append(f"[{record.stage}]")
         
         # 添加彩色等级
         parts.append(f"[{color}{record.levelname}{reset}]")
@@ -106,6 +120,8 @@ class ColoredConsoleFormatter(logging.Formatter):
         # 添加异常信息
         if record.exc_info:
             message += f"\n{self.formatException(record.exc_info)}"
+        elif record.exc_text:
+            message += f"\n{record.exc_text}"
         
         return message
 

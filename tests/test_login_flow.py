@@ -1,12 +1,14 @@
 """隔离浏览器和账号文件，验证自动登录的异常恢复及关闭顺序。"""
 
 import ast
+import asyncio
 import json
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, Mock
+from src.xianyu_login import has_session_cookies
 
 
 class LoginFlowTests(unittest.IsolatedAsyncioTestCase):
@@ -18,6 +20,7 @@ class LoginFlowTests(unittest.IsolatedAsyncioTestCase):
             wait_for_selector=AsyncMock(),
             click=AsyncMock(),
             wait_for_timeout=AsyncMock(side_effect=self._wait),
+            is_closed=Mock(return_value=False),
         )
         self.context = SimpleNamespace(new_page=AsyncMock(return_value=self.page))
         self.browser = SimpleNamespace(
@@ -43,6 +46,10 @@ class LoginFlowTests(unittest.IsolatedAsyncioTestCase):
             "_default_context_options": dict,
             "PlaywrightTimeoutError": TimeoutError,
             "logger": self.logger,
+            "asyncio": asyncio,
+            "has_session_cookies": has_session_cookies,
+            "page_login_state": AsyncMock(return_value="authenticated"),
+            "wait_for_page_login": AsyncMock(return_value=True),
             "_build_snapshot": AsyncMock(side_effect=self._snapshot),
             "_navigate_and_stabilize": AsyncMock(
                 side_effect=lambda page: self.events.append("stabilize")
@@ -113,6 +120,53 @@ class LoginFlowTests(unittest.IsolatedAsyncioTestCase):
                          "login_browser_hold_interrupted")
 
 
+    async def test_guest_token_never_saves_account(self):
+        self.namespace["_build_snapshot"].return_value = {"cookies": [{"name": "_m_h5_tk", "value": "fixture"}]}
+        self.namespace["_build_snapshot"].side_effect = None
+        self.page.wait_for_timeout.side_effect = lambda _: self.page.is_closed.configure_mock(return_value=True)
+        await self.namespace["main"]()
+        self.namespace["_save_account_file"].assert_not_called()
+        self.assertIn("close", self.events)
+
+    async def test_login_prompt_with_cookies_does_not_save(self):
+        self.namespace["page_login_state"].return_value = "login_required"
+        self.page.wait_for_timeout.side_effect = lambda _: self.page.is_closed.configure_mock(return_value=True)
+        await self.namespace["main"]()
+        self.namespace["_build_snapshot"].assert_not_awaited()
+        self.namespace["_save_account_file"].assert_not_called()
+
+    async def test_login_lost_after_stabilization_does_not_save(self):
+        self.namespace["wait_for_page_login"].return_value = False
+        def wait(milliseconds):
+            if milliseconds == 500:
+                self.page.is_closed.return_value = True
+        self.page.wait_for_timeout.side_effect = wait
+        await self.namespace["main"]()
+        self.namespace["_save_account_file"].assert_not_called()
+
+    async def test_snapshot_error_does_not_save_unverified_fallback(self):
+        self.namespace["_build_snapshot"].side_effect = RuntimeError("fixture")
+        await self.namespace["main"]()
+        self.namespace["_save_account_file"].assert_not_called()
+
+    async def test_closed_window_does_not_save_account(self):
+        self.page.is_closed.return_value = True
+        await self.namespace["main"]()
+        self.namespace["_save_account_file"].assert_not_called()
+
+    async def test_timeout_does_not_save_account(self):
+        loop = SimpleNamespace(time=Mock(side_effect=[0, 301]))
+        self.namespace["asyncio"] = SimpleNamespace(get_running_loop=lambda: loop)
+        await self.namespace["main"]()
+        self.namespace["_save_account_file"].assert_not_called()
+
+    async def test_guest_can_finish_login_in_same_window_then_save(self):
+        self.namespace["page_login_state"].side_effect = ["login_required", "authenticated"]
+        await self.namespace["main"]()
+        self.namespace["_save_account_file"].assert_called_once()
+        self.assertEqual(self.events[0], ("wait", 500))
+
+
 class LoginAccountPersistenceTests(unittest.TestCase):
     def setUp(self):
         source = Path(__file__).resolve().parents[1] / "login.py"
@@ -157,6 +211,12 @@ class LoginAccountPersistenceTests(unittest.TestCase):
         self.save_account({"cookies": []})
         payload = self.storage.save_user_platform_account.call_args.args[1]
         self.assertFalse(payload["is_active"])
+
+    def test_postgres_login_keeps_origin_storage_in_same_encrypted_snapshot(self):
+        origins = [{"origin": "https://www.goofish.com", "localStorage": [{"name": "fixture", "value": "fixture"}]}]
+        self.save_account({"cookies": [{"name": "cookie2", "value": "fixture"}], "origins": origins})
+        saved = json.loads(self.storage.save_user_platform_account.call_args.args[1]["cookies"])
+        self.assertEqual(saved["origins"], origins)
 
     def test_postgres_login_without_owner_does_not_write(self):
         self.owner_id = ""

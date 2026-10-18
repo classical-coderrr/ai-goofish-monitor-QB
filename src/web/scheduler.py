@@ -11,6 +11,7 @@ import aiofiles
 from apscheduler.triggers.cron import CronTrigger
 
 from src.logging_config import get_logger
+from src.log_pipeline import start_output_receiver, drain_output, track_monitor
 from src.config import CONFIG_FILE
 from src.portable.app_paths import (
     get_portable_runtime_paths,
@@ -192,6 +193,8 @@ async def run_single_task(
     owner_id: Optional[str] = None,
 ):
     """由调度器触发的任务执行入口。"""
+    from src.log_operations import begin_operation, finish_operation
+    operation_id = None
     if _portable_runtime_paths is not None:
         from src.portable.web_runtime import register_portable_background_task, portable_scheduler_start_allowed
         if not portable_scheduler_start_allowed():
@@ -205,7 +208,6 @@ async def run_single_task(
         extra={"event": "scheduled_task_trigger", "task_id": str(task_id), "task_name": task_name, "owner_id": owner_id}
     )
 
-    log_file_handle = None
     runtime_config_path = None
     process_key = _make_process_key(task_id, task_name, owner_id)
 
@@ -223,14 +225,6 @@ async def run_single_task(
         return
 
     try:
-        log_dir = (
-            str(_portable_runtime_paths.data_path("logs"))
-            if _portable_runtime_paths is not None
-            else "logs"
-        )
-        os.makedirs(log_dir, exist_ok=True)
-        log_file_handle = open(os.path.join(log_dir, "fetcher.log"), "a", encoding="utf-8")
-
         collector_arguments = [
             "--task-name",
             task_name,
@@ -244,6 +238,9 @@ async def run_single_task(
         child_env = os.environ.copy()
         child_env["PYTHONIOENCODING"] = "utf-8"
         child_env["PYTHONUTF8"] = "1"
+        child_env["GOOFISH_MANAGED_LOGGING"] = "1"
+        operation_id = begin_operation(task_name, "采集", owner_id=owner_id)
+        child_env["GOOFISH_LOG_OPERATION_ID"] = operation_id
 
         if owner_id:
             runtime_config_path = await _build_runtime_task_config(owner_id, task_name)
@@ -267,39 +264,35 @@ async def run_single_task(
         preexec_fn = os.setsid if sys.platform != "win32" else None
         process = await asyncio.create_subprocess_exec(
             *cmd,
-            stdout=log_file_handle,
-            stderr=log_file_handle,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
             preexec_fn=preexec_fn,
             env=child_env,
             cwd=str(_portable_runtime_paths.data_root) if _portable_runtime_paths is not None else None,
         )
 
-        fetcher_processes[process_key] = process
-        await update_task_running_status(
-            process_key if owner_id else task_id,
-            True,
-            process.pid,
-            owner_id=owner_id,
-            task_name=task_name,
-        )
+        process._log_operation_id = operation_id
+        start_output_receiver(process, task_name)
 
-        logger.info(
-            f"定时任务进程已启动: task_name={task_name}, pid={process.pid}",
-            extra={"event": "task_started", "task_id": str(task_id), "task_name": task_name, "pid": process.pid, "owner_id": owner_id}
-        )
+        fetcher_processes[process_key] = process
+        start_recorded = asyncio.Event()
 
         async def _monitor_process():
+            drained = False
             try:
+                await start_recorded.wait()
                 await process.wait()
+                await drain_output(process)
+                drained = True
                 if process.returncode == 0:
                     logger.info(
-                        f"定时任务执行成功: task_name={task_name}",
-                        extra={"event": "task_success", "task_id": str(task_id), "task_name": task_name, "owner_id": owner_id}
+                        f"定时任务执行成功: task_name={task_name}, returncode={process.returncode}",
+                        extra={"event": "task_success", "task_id": str(task_id), "task_name": task_name, "owner_id": owner_id, "operation_id": operation_id}
                     )
                 else:
                     logger.error(
                         f"定时任务执行失败: task_name={task_name}, returncode={process.returncode}",
-                        extra={"event": "task_failed", "task_id": str(task_id), "task_name": task_name, "owner_id": owner_id}
+                        extra={"event": "task_failed", "task_id": str(task_id), "task_name": task_name, "owner_id": owner_id, "operation_id": operation_id}
                     )
             finally:
                 await update_task_running_status(
@@ -316,12 +309,27 @@ async def run_single_task(
                     except Exception:
                         pass
 
+                finish_operation(operation_id, success=drained and process.returncode == 0)
+
         monitor_task = asyncio.create_task(_monitor_process())
+        track_monitor(monitor_task)
         if _portable_runtime_paths is not None:
             from src.portable.web_runtime import register_portable_background_task
             register_portable_background_task(monitor_task)
+        try:
+            await update_task_running_status(
+                process_key if owner_id else task_id, True, process.pid,
+                owner_id=owner_id, task_name=task_name,
+            )
+            logger.info(
+                f"定时任务进程已启动: task_name={task_name}, pid={process.pid}",
+                extra={"event": "task_started", "task_id": str(task_id), "task_name": task_name, "pid": process.pid, "owner_id": owner_id, "operation_id": operation_id},
+            )
+        finally:
+            start_recorded.set()
 
     except Exception as e:
+        finish_operation(operation_id, result="定时采集启动或状态记录失败")
         logger.error(
             f"启动定时任务失败: {e}",
             extra={"event": "task_start_error", "task_id": str(task_id), "task_name": task_name, "owner_id": owner_id}
@@ -336,12 +344,6 @@ async def run_single_task(
         if runtime_config_path and os.path.exists(runtime_config_path):
             try:
                 os.remove(runtime_config_path)
-            except Exception:
-                pass
-    finally:
-        if log_file_handle:
-            try:
-                log_file_handle.close()
             except Exception:
                 pass
 

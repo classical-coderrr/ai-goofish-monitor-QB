@@ -64,6 +64,7 @@ docs/
 !/docs/PROMPT_WORKFLOW.md
 !/docs/MENDAO_QUERY_DEMO.md
 !/docs/DEWU_COMPARISON.md
+!/docs/LOGGING.md
 
 
 # 忽略gitignore和dockerignore文件本身

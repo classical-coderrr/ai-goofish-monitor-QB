@@ -40,6 +40,7 @@ from src.web.user_manager import router as user_router, groups_router
 from src.web.auth import is_multi_user_mode
 from src.portable.launcher_pairing import router as launcher_pairing_router
 from src.logging_config import setup_logging, get_logger
+from src.log_pipeline import drain_monitors, flush_logs, shutdown_logging
 from src.storage import get_storage
 from src.storage.utils import verify_password
 from src.portable.app_paths import get_portable_runtime_paths
@@ -198,6 +199,9 @@ async def lifespan(app: FastAPI):
             await shutdown_recognition()
             await shutdown_workflows()
             await portable_runtime_shutdown()
+            await drain_monitors()
+            await asyncio.to_thread(flush_logs)
+            await asyncio.to_thread(shutdown_logging)
         # Do not reuse legacy task reset/terminate behavior here.  Portable
         # controlled shutdown is completed by the Launcher in a later phase.
         return
@@ -210,6 +214,7 @@ async def lifespan(app: FastAPI):
         logger.warning(f"[配置迁移] ntfy 旧配置迁移失败: {exc}")
 
     await _set_all_tasks_stopped_in_config()
+
     if _defer_scheduler_start_until_login():
         logger.info(
             "多用户模式已启用登录后启动调度器，启动阶段跳过自动加载任务",
@@ -228,17 +233,20 @@ async def lifespan(app: FastAPI):
         await shutdown_recognition()
         await shutdown_workflows()
 
-    if scheduler.running:
-        logger.info("正在关闭调度器...", extra={"event": "scheduler_shutdown"})
-        scheduler.shutdown()
+        if scheduler.running:
+            logger.info("正在关闭调度器...", extra={"event": "scheduler_shutdown"})
+            scheduler.shutdown()
 
-    if fetcher_processes:
-        logger.info("Web服务器正在关闭，正在终止所有数据收集脚本进程...", extra={"event": "tasks_shutdown"})
-        stop_tasks = [stop_task_process(task_id) for task_id in list(fetcher_processes.keys())]
-        await asyncio.gather(*stop_tasks)
-        logger.info("所有数据收集脚本进程已终止。", extra={"event": "tasks_shutdown_complete"})
+        if fetcher_processes:
+            logger.info("Web服务器正在关闭，正在终止所有数据收集脚本进程...", extra={"event": "tasks_shutdown"})
+            stop_tasks = [stop_task_process(task_id) for task_id in list(fetcher_processes.keys())]
+            await asyncio.gather(*stop_tasks)
+            logger.info("所有数据收集脚本进程已终止。", extra={"event": "tasks_shutdown_complete"})
 
-    await _set_all_tasks_stopped_in_config()
+        await _set_all_tasks_stopped_in_config()
+        await drain_monitors()
+        await asyncio.to_thread(flush_logs)
+        await asyncio.to_thread(shutdown_logging)
 
 
 async def stop_task_process(task_id: int):

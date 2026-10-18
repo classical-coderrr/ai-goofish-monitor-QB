@@ -14,6 +14,7 @@ from decimal import Decimal, InvalidOperation
 from src import article_recognition as recognition
 from src.config import STORAGE_BACKEND
 from src.logging_config import get_logger
+from src.log_context import product_scope
 from src.storage import get_storage
 from src.web.mendao_query import MendaoQueryError, query_live
 
@@ -132,6 +133,7 @@ def matches_comparison_filters(record: dict, minimum: int | None = None, sales_m
 
 def _ref(record: dict, source: str, owner_id: str = "") -> dict:
     return {"record": record, "source": source, "owner_id": owner_id,
+            "task_name": str(record.get("任务名称") or "未知任务"),
             "item_id": recognition.build_result_dedup_item_id(record)}
 
 
@@ -165,7 +167,7 @@ def iter_rows(owner_id: str | None = None):
 
 def find_row(source: str, item_id: str, owner_id: str) -> dict | None:
     if STORAGE_BACKEND() == "postgres":
-        from src.storage.models import MonitoringResult
+        from src.storage.models import MonitoringResult, Task
         try:
             result_id = uuid.UUID(source)
         except ValueError:
@@ -174,7 +176,8 @@ def find_row(source: str, item_id: str, owner_id: str) -> dict | None:
             row = session.query(MonitoringResult).filter(MonitoringResult.id == result_id, MonitoringResult.owner_id == owner_id).first()
             if row is None or row.item_id != item_id:
                 return None
-            return _ref({"商品信息": row.product_info or {}}, source, owner_id)
+            task = session.get(Task, row.task_id) if row.task_id else None
+            return _ref({"商品信息": row.product_info or {}, "任务名称": task.task_name if task else "未知任务"}, source, owner_id)
     return next((row for row in iter_rows() if row["source"] == source and row["item_id"] == item_id), None)
 
 
@@ -219,14 +222,19 @@ def mutate(ref: dict, update) -> bool:
 def _scan_batch() -> list[dict]:
     global _cursor
     if STORAGE_BACKEND() == "postgres":
-        from src.storage.models import MonitoringResult
+        from src.storage.models import MonitoringResult, Task
         with get_storage().get_session() as session:
             query = session.query(MonitoringResult).order_by(MonitoringResult.id)
             if _cursor:
                 query = query.filter(MonitoringResult.id > uuid.UUID(_cursor))
             rows = query.limit(100).all()
             _cursor = str(rows[-1].id) if rows else None
-            return [_ref({"商品信息": row.product_info or {}}, str(row.id), str(row.owner_id or "")) for row in rows]
+            results = []
+            for row in rows:
+                task = session.get(Task, row.task_id) if row.task_id else None
+                results.append(_ref({"商品信息": row.product_info or {}, "任务名称": task.task_name if task else "未知任务"},
+                                    str(row.id), str(row.owner_id or "")))
+            return results
     # 本地文件已有整文件锁与原子写入，扫描游标仅用于分批让出执行时间。
     batch = []
     start = (_cursor + 1) if _cursor is not None else 0
@@ -237,6 +245,7 @@ def _scan_batch() -> list[dict]:
 
 def prepare(ref: dict) -> dict | None:
     job = None
+    transition = {}
 
     def update(info):
         nonlocal job
@@ -244,6 +253,7 @@ def prepare(ref: dict) -> dict | None:
         state = info.setdefault(STATE_KEY, {"status": "queued", "attempts": 0})
         if state.get("status") in {"complete", "partial"} and not comparison(info):
             state.update(status="manual", error="商品货号、鞋码或标价已变化，请确认后更新。", updated_at=now())
+            transition.update(state)
             return True
         if state.get("status") in {"complete", "partial", "manual"}:
             return False
@@ -265,9 +275,11 @@ def prepare(ref: dict) -> dict | None:
                     info[recognition.STATE_KEY]["_preserved_article"] = copy.deepcopy(meta)
                 return True
             state.update(status="manual", error="缺少确认的货号或单一鞋码，请人工修正。", updated_at=now())
+            transition.update(state)
             return True
         if values["price_cents"] is None:
             state.update(status="manual", error="闲鱼标价不明确，无法计算差价。", updated_at=now())
+            transition.update(state)
             return True
         token = uuid.uuid4().hex
         state.update(status="running", run_token=token, attempts=int(state.get("attempts") or 0) + 1,
@@ -276,8 +288,17 @@ def prepare(ref: dict) -> dict | None:
         job["attempts"] = state["attempts"]
         return True
 
-    mutate(ref, update)
+    applied = mutate(ref, update)
+    if applied and transition:
+        from src.log_operations import job_log_context, finish_job_operation
+        with job_log_context(ref, "得物比较"):
+            logger.info("%s，转人工处理", transition["error"], extra=_log_fields(ref))
+            finish_job_operation(ref, "得物比较", success=True, result=transition["error"] + "，转人工处理")
     return job
+
+
+def _log_fields(job):
+    return {"task_name": job.get("task_name") or "未知任务", "item_id": job.get("item_id", ""), "stage": "得物比较"}
 
 
 def _variants(report: dict) -> list[dict]:
@@ -286,9 +307,13 @@ def _variants(report: dict) -> list[dict]:
             for row in report.get("variants", [])]
 
 
+@product_scope("得物比较")
 async def run_query(job: dict) -> dict:
+    logger.info("开始比较")
     values = job["values"]
     report = await query_live(values["article_no"], size=values["size"], days=[7, 30, 60])
+    if report.get("errors") or any(row.get("errors") for row in report.get("variants", [])):
+        logger.warning("得物查询包含未成功的接口结果，保留本环节诊断记录。", extra=_log_fields(job))
     for error in report.get("errors", []):
         if error.get("code") in FATAL_CODES:
             raise MendaoQueryError(error["code"], error.get("message", "查询暂不可用。"))
@@ -324,7 +349,23 @@ def finish(job: dict, outcome: dict) -> bool:
             return False
         state.update(outcome, updated_at=now(), run_token="", lease_until="")
         return True
-    return mutate(job, update)
+    applied = mutate(job, update)
+    if applied:
+        status = outcome.get("status")
+        if status in {"complete", "partial"}:
+            net_price = (outcome.get("result") or {}).get("net_price_cents")
+            price = (job.get("values") or {}).get("price_cents")
+            if net_price is not None and price is not None:
+                logger.info("比较完成：得物到手价 %.2f 元，闲鱼标价 %.2f 元，差价 %.2f 元（%s）",
+                            net_price / 100, price / 100, (net_price - price) / 100,
+                            "完整结果" if status == "complete" else "部分结果", extra=_log_fields(job))
+            else:
+                logger.info("比较完成：%s", "完整结果" if status == "complete" else "部分结果", extra=_log_fields(job))
+        elif status == "manual":
+            logger.info("%s，转人工处理", outcome.get("error") or "无法自动比较", extra=_log_fields(job))
+        else:
+            logger.warning("比较未完成：%s", outcome.get("error") or status, extra=_log_fields(job))
+    return applied
 
 
 def enqueue(ref: dict, manual: dict | None = None) -> bool:
@@ -367,6 +408,7 @@ async def _io(function, *args):
 
 
 async def worker(stop: asyncio.Event) -> None:
+    from src.log_operations import job_log_context, finish_job_operation
     global _active, _blocked
     while not stop.is_set():
         try:
@@ -384,22 +426,40 @@ async def worker(stop: asyncio.Event) -> None:
                     try:
                         job = await _io(prepare, ref)
                         if job:
-                            try:
-                                outcome = await run_query(job)
-                            except (MendaoQueryError, TimeoutError) as exc:
-                                code = exc.code if isinstance(exc, MendaoQueryError) else "TIMEOUT"
-                                logger.warning("得物自动比较失败：%s", code)
-                                if code in FATAL_CODES:
-                                    _blocked = str(exc)
-                                    outcome = {"status": "queued", "error": str(exc), "next_run_at": ""}
-                                elif code in {"NETWORK_ERROR", "API_ERROR", "TIMEOUT"} and job["attempts"] < 3:
-                                    outcome = {"status": "queued", "error": str(exc), "next_run_at": (datetime.now(timezone.utc) + timedelta(seconds=30)).isoformat()}
-                                else:
-                                    outcome = {"status": "manual", "error": str(exc)}
-                            except Exception:
-                                logger.exception("得物比较出现未预期错误")
-                                outcome = {"status": "manual", "error": "查询异常，请稍后重试或检查服务日志。"}
-                            await _io(finish, job, outcome)
+                            with job_log_context(job, "得物比较"):
+                                try:
+                                    clean = True
+                                    try:
+                                        outcome = await run_query(job)
+                                    except (MendaoQueryError, TimeoutError) as exc:
+                                        clean = False
+                                        code = exc.code if isinstance(exc, MendaoQueryError) else "TIMEOUT"
+                                        logger.warning("得物自动比较失败：%s", code, extra=_log_fields(job))
+                                        if code in FATAL_CODES:
+                                            _blocked = str(exc)
+                                            outcome = {"status": "queued", "error": str(exc), "next_run_at": ""}
+                                        elif code in {"NETWORK_ERROR", "API_ERROR", "TIMEOUT"} and job["attempts"] < 3:
+                                            outcome = {"status": "queued", "error": str(exc), "next_run_at": (datetime.now(timezone.utc) + timedelta(seconds=30)).isoformat()}
+                                        else:
+                                            outcome = {"status": "manual", "error": str(exc)}
+                                    except Exception:
+                                        clean = False
+                                        logger.exception("得物比较出现未预期错误", extra=_log_fields(job))
+                                        outcome = {"status": "manual", "error": "查询异常，请稍后重试或检查服务日志。"}
+                                    saved = await _io(finish, job, outcome)
+                                    result = outcome.get("result") or {}
+                                    price_result = ""
+                                    if isinstance(result.get("net_price_cents"), (int, float)):
+                                        price_result = f"，得物到手价={result['net_price_cents'] / 100:.2f}元"
+                                        listing_price = (job.get('values') or {}).get('price_cents')
+                                        if isinstance(listing_price, (int, float)):
+                                            price_result += f"，闲鱼标价={listing_price / 100:.2f}元"
+                                    finish_job_operation(job, "得物比较", success=bool(saved and clean and outcome.get("status") in {"complete", "manual"}),
+                                                         pending=outcome.get("status") == "queued",
+                                                         result=f"结果={outcome.get('status')}，原因={outcome.get('error') or '比较完成'}{price_result}，保存={'成功' if saved else '未确认'}")
+                                except BaseException:
+                                    finish_job_operation(job, "得物比较", result="比较中断或未确认结果落地")
+                                    raise
                     finally:
                         _active = False
                     # 限制后台请求节奏，同时允许退出及时打断。

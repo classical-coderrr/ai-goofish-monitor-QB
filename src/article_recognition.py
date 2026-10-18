@@ -26,6 +26,7 @@ from src.httpx_compat import create_sdk_http_client
 from src.image_resolver import ImageDownloadError, ImageResolver
 from src.jsonl_result_lock import sync_jsonl_result_lock
 from src.logging_config import get_logger
+from src.log_context import product_scope, log_context
 from src.storage import get_storage
 from src.utils import build_result_dedup_item_id
 
@@ -147,6 +148,7 @@ def _job_from_record(record: dict, *, source: str, token: str, owner_id: str = "
         images = [info["商品主图链接"]]
     return {
         "source": source, "item_id": build_result_dedup_item_id(record),
+        "task_name": str(record.get("任务名称") or "未知任务"),
         "owner_id": owner_id, "run_token": token,
         "attempts": _attempts(_metadata(record) or {}),
         "title": str(info.get("商品标题") or ""),
@@ -187,7 +189,7 @@ def _claim_local() -> dict | None:
 
 def _claim_postgres() -> dict | None:
     from sqlalchemy import and_, or_
-    from src.storage.models import MonitoringResult
+    from src.storage.models import MonitoringResult, Task
 
     storage = get_storage()
     now = _now()
@@ -213,7 +215,8 @@ def _claim_postgres() -> dict | None:
             session.flush()
             if claimed["status"] != "running":
                 continue
-            record = {"商品信息": info}
+            task = session.get(Task, row.task_id) if row.task_id else None
+            record = {"商品信息": info, "任务名称": task.task_name if task else "未知任务"}
             job = _job_from_record(record, source=str(row.id), token=claimed["run_token"], owner_id=str(row.owner_id or ""))
             return job
     return None
@@ -283,7 +286,7 @@ def _complete_local(job: dict, outcome: dict) -> None:
             record["商品信息"][STATE_KEY] = updated
             lines[index] = json.dumps(record, ensure_ascii=False) + "\n"
             _rewrite_lines(path, lines)
-            return
+            return updated
 
 
 def _complete_postgres(job: dict, outcome: dict) -> None:
@@ -301,13 +304,22 @@ def _complete_postgres(job: dict, outcome: dict) -> None:
             return
         info[STATE_KEY] = updated
         row.product_info = info
+    return updated
 
 
 def complete(job: dict, outcome: dict) -> None:
     if STORAGE_BACKEND() == "postgres":
-        _complete_postgres(job, outcome)
+        updated = _complete_postgres(job, outcome)
     else:
-        _complete_local(job, outcome)
+        updated = _complete_local(job, outcome)
+    if updated:
+        status = updated.get("status", "")
+        messages = {"found": "识别完成", "not_found": "未识别到货号", "queued": "识别失败，已按现有策略等待重试",
+                    "candidate": "识别完成，存在待确认候选"}
+        logger.info(messages.get(status, f"识别结束：{status}"), extra={
+            "task_name": job.get("task_name") or "未知任务", "item_id": job["item_id"], "stage": "货号识别",
+        })
+    return updated
 
 
 def resolve_model_config(owner_id: str) -> dict:
@@ -622,6 +634,7 @@ def parse_model_response(raw: str, image_count: int, *, title_sku: str = "", siz
     raise ValueError("invalid_response")
 
 
+@product_scope("货号识别")
 async def recognize(job: dict) -> dict:
     try:
         config = await asyncio.to_thread(resolve_model_config, job["owner_id"])
@@ -826,6 +839,7 @@ async def recognize(job: dict) -> dict:
 
 
 async def worker(stop: asyncio.Event) -> None:
+    from src.log_operations import job_log_context, finish_job_operation
     global _active_calls
     while not stop.is_set():
         job = None
@@ -840,19 +854,32 @@ async def worker(stop: asyncio.Event) -> None:
             if job:
                 _active_calls += 1
                 try:
-                    outcome = await asyncio.wait_for(recognize(job), timeout=ATTEMPT_TIMEOUT + 60)
-                    await asyncio.to_thread(complete, job, outcome)
+                    with job_log_context(job, "货号识别"):
+                        logger.info("开始识别")
+                        try:
+                            outcome = await asyncio.wait_for(recognize(job), timeout=ATTEMPT_TIMEOUT + 60)
+                            saved = await asyncio.to_thread(complete, job, outcome)
+                            pending = bool(saved and saved.get("status") == "queued")
+                            success = bool(saved and outcome.get("status") in {"found", "not_found", "candidate"}
+                                           and not outcome.get("error_code"))
+                            finish_job_operation(job, "货号识别", success=success, pending=pending,
+                                                 result=f"结果={outcome.get('status')}，货号={outcome.get('sku') or '未识别'}，鞋码={outcome.get('shoe_size') or '未知'}，保存={'成功' if saved else '未确认'}")
+                        except BaseException:
+                            finish_job_operation(job, "货号识别", result="识别中断或未确认结果落地")
+                            raise
                 finally:
                     _active_calls -= 1
                 continue
         except asyncio.CancelledError:
             raise
         except asyncio.TimeoutError:
-            logger.error("货号识别工作任务超过总时限", extra={"event": "article_recognition_worker_timeout"})
+            logger.error("货号识别工作任务超过总时限", extra={"event": "article_recognition_worker_timeout",
+                         "task_name": (job or {}).get("task_name") or "未知任务", "item_id": (job or {}).get("item_id", ""), "stage": "货号识别"})
             if job:
                 await asyncio.to_thread(complete, job, {"status": "timeout", "error_code": "timeout"})
         except Exception as exc:
-            logger.error("货号识别后台任务失败", extra={"event": "article_recognition_worker_failed"}, exc_info=exc)
+            logger.error("货号识别后台任务失败", extra={"event": "article_recognition_worker_failed",
+                         "task_name": (job or {}).get("task_name") or "未知任务", "item_id": (job or {}).get("item_id", ""), "stage": "货号识别"}, exc_info=exc)
         try:
             await asyncio.wait_for(stop.wait(), timeout=5)
         except asyncio.TimeoutError:

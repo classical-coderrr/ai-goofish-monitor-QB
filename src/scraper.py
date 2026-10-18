@@ -15,6 +15,8 @@ from playwright.async_api import (
 )
 
 from src.bayes import build_bayes_precalc
+from src.log_context import product_scope, set_item_context, contextual_print as print
+from src.logging_config import get_logger
 from src.ai_handler import (
     get_ai_analysis,
     send_all_notifications,
@@ -43,6 +45,8 @@ from src.parsers import (
 from src.publish_time_filter import PUBLISH_AGE_LIMITS_DAYS, filter_items_by_publish_age
 from src.keyword_filter import missing_product_keywords
 from src.detail_requests import load_detail_response
+from src.search_diagnostics import SearchDiagnostics
+from src.xianyu_login import XianyuLoginRequired, require_page_login
 from src.utils import (
     build_result_dedup_item_id,
     extract_result_product_item_id,
@@ -66,6 +70,7 @@ from src.search_requests import (
 
 # 新结构下推荐等级的推荐集合（与运行期口径一致）
 RECOMMENDED_LEVELS = {"STRONG_BUY", "CAUTIOUS_BUY", "CONDITIONAL_BUY"}
+_detail_logger = get_logger(__name__, service="collector")
 
 
 def _passes_product_keyword_rule(keyword, item, item_do, task_name=None):
@@ -488,7 +493,7 @@ def _filter_cookies_for_state(raw_cookies):
             continue
         expires = cookie.get("expires")
         if not isinstance(expires, (int, float)):
-            expires = 0
+            expires = -1
         clean_cookie = {
             "name": name,
             "value": value,
@@ -592,7 +597,7 @@ def _parse_storage_account_snapshot(account_data: Dict[str, Any]) -> dict:
     if not isinstance(snapshot.get("cookies"), list):
         snapshot["cookies"] = _parse_storage_cookies(raw_cookies)
 
-    for key in ("env", "headers", "page", "storage"):
+    for key in ("env", "headers", "page", "storage", "origins"):
         if key not in snapshot and account_data.get(key) is not None:
             snapshot[key] = account_data.get(key)
 
@@ -600,16 +605,9 @@ def _parse_storage_account_snapshot(account_data: Dict[str, Any]) -> dict:
 
 
 def _is_cookie_valid_for_task(cookies: list, current_time: float) -> bool:
-    """按采集任务口径判断 Cookie 是否可用。"""
-    if not cookies:
-        return False
-    required_cookies = {"_m_h5_tk", "cookie2", "sgcookie"}
-    for cookie in cookies:
-        if cookie.get("name") in required_cookies:
-            expires = cookie.get("expires", 0)
-            if expires and expires > 0 and expires < current_time:
-                return False
-    return True
+    """预检登录会话 Cookie；真正登录状态还需在采集页面确认。"""
+    from src.xianyu_login import has_session_cookies
+    return has_session_cookies(cookies, current_time)
 
 async def refresh_account_cookies(context, state_file_path: str, last_fingerprint: Optional[str],
                                   account_name: Optional[str], task_name: Optional[str]) -> Optional[str]:
@@ -1149,6 +1147,11 @@ async def _switch_to_desktop_context_once(
     """关闭当前上下文并切到桌面上下文，供登录页兜底重试使用。"""
     log_time("检测到完整登录页，切换桌面上下文重试一次...", task_name=task_name)
     try:
+        current_state = await context.storage_state()
+    except Exception as exc:
+        log_time(f"读取当前会话失败，拒绝回退旧快照：{type(exc).__name__}", task_name=task_name, level="error")
+        raise XianyuLoginRequired("XIANYU_LOGIN_REQUIRED:无法接续当前闲鱼登录会话，请重新登录。") from exc
+    try:
         await page.close()
     except Exception:
         pass
@@ -1158,12 +1161,13 @@ async def _switch_to_desktop_context_once(
         pass
 
     desktop_kwargs = _clean_kwargs(_default_desktop_context_options())
-    desktop_state = _build_cookie_only_storage_state(snapshot_data, state_file_path)
+    desktop_state = current_state
     new_context = await browser.new_context(storage_state=desktop_state, **desktop_kwargs)
     new_page = await new_context.new_page()
     return new_context, new_page
 
 
+@product_scope("采集")
 async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: str = None):
     """
     【核心执行器】
@@ -1475,7 +1479,7 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
             if any(key in snapshot_data for key in ("env", "headers", "page", "storage")):
                 snapshot_source = state_file_path if state_file_path else "storage_account"
                 print(f"检测到增强浏览器快照，应用环境参数: {snapshot_source}")
-                storage_state_arg = {"cookies": snapshot_cookies}
+                storage_state_arg = {"cookies": snapshot_cookies, "origins": snapshot_data.get("origins") or []}
                 context_kwargs.update(_build_mobile_first_context_overrides(snapshot_data, use_snapshot_env))
                 extra_headers = _build_extra_headers(snapshot_data.get("headers"))
                 extra_headers = _filter_headers_for_mobile_first(extra_headers, use_snapshot_env)
@@ -1486,6 +1490,8 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
 
         context_kwargs = _clean_kwargs(context_kwargs)
         context = await browser.new_context(storage_state=storage_state_arg, **context_kwargs)
+        search_diagnostics = SearchDiagnostics(API_URL_PATTERN, keyword, task_name)
+        search_diagnostics.attach(context)
 
         # 增强访问策略适配脚本（移动端优先，按快照补充）
         init_script = _build_mobile_init_script(snapshot_data if isinstance(snapshot_data, dict) else None)
@@ -1520,10 +1526,11 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                     task_name,
                 )
                 desktop_context_retry_used = True
+                search_diagnostics.attach(context)
                 await page.goto("https://www.goofish.com/", wait_until="domcontentloaded", timeout=30000)
                 passport_result = await _try_passport_quick_entry(page, task_name)
             if passport_result == "full_login":
-                log_time("当前页面为完整登录页，后续将按现有流程继续并等待导航结果。", task_name=task_name)
+                await require_page_login(page, task_name)
 
             log_time("[请求间隔优化] 在首页停留，模拟浏览...", task_name=task_name)
             await random_sleep(3, 6)
@@ -1571,6 +1578,7 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                                 task_name,
                             )
                             desktop_context_retry_used = True
+                            search_diagnostics.attach(context)
                             log_time("已切换桌面上下文，准备重试搜索页导航...", task_name=task_name)
                             await random_sleep(2, 4)
                             continue
@@ -1627,8 +1635,10 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
             def _last_search_request():
                 return getattr(final_response or initial_response, "request", None)
 
+            await require_page_login(page, task_name)
             log_time("步骤 2 - 应用筛选条件...", task_name=task_name)
             if new_publish_option:
+                search_diagnostics.phase = "新发布选项"
                 new_publish_filter_applied = False
                 observed_publish_days = []
                 try:
@@ -1693,6 +1703,7 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                     await browser.close()
                     return processed_item_count, recommended_item_count, end_reason
             elif not no_publish_filter_selected:
+                search_diagnostics.phase = "最新排序"
                 await page.click('text=新发布')
                 await random_sleep(2, 4) # 原来是 (1.5, 2.5)
                 async with _expect_new_search_response(
@@ -1706,6 +1717,7 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                 final_response = await response_info.value
 
             if personal_only:
+                search_diagnostics.phase = "个人闲置"
                 async with _expect_new_search_response(
                     page, API_URL_PATTERN, timeout_ms=20000,
                     expected_keyword=keyword, expected_page_number=1,
@@ -1717,6 +1729,7 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                 final_response = await response_info.value
 
             if free_shipping:
+                search_diagnostics.phase = "包邮"
                 try:
                     free_shipping_trigger = page.get_by_text("包邮", exact=True)
                     if await free_shipping_trigger.count():
@@ -1739,6 +1752,7 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                 nonlocal final_response
                 if not enabled:
                     return
+                search_diagnostics.phase = label
                 try:
                     trigger = page.get_by_text(label, exact=True)
                     if await trigger.count():
@@ -1765,6 +1779,7 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
             await apply_extra_filter("转卖", resale)
 
             if region_filter:
+                search_diagnostics.phase = "区域"
                 try:
                     area_trigger = page.get_by_text("区域", exact=True)
                     if await area_trigger.count():
@@ -1840,6 +1855,7 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                 except Exception as e:
                     print(f"LOG: 应用区域筛选 '{region_filter}' 失败: {e}")
 
+            search_diagnostics.phase = "价格排序"
             price_sort_target_label = "价格从低到高" if price_sort_order == "asc" else "价格从高到低"
             price_sort_retry = 0 if price_sort_order == "default" else 3
             price_sort_applied = False
@@ -2344,6 +2360,7 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                 )
                 raise PriceSortApplyError("PRICE_SORT_NOT_APPLIED", reason_message)
 
+            search_diagnostics.phase = "价格区间"
             has_min_price = min_price is not None and str(min_price).strip() != ''
             has_max_price = max_price is not None and str(max_price).strip() != ''
             if has_min_price or has_max_price:
@@ -2662,6 +2679,7 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                     return _mtop_response_succeeded(payload)
 
                 if not await _publish_age_response_is_valid(final_response):
+                    search_diagnostics.phase = "最终重新应用新发布"
                     log_time(
                         f"后续排序或筛选请求未保留 publishDays={expected_publish_days}，最后重新应用发布时间条件。",
                         task_name=task_name,
@@ -2735,6 +2753,7 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                 log_time(f"开始处理第 {page_num}/{max_pages} 页 ...", task_name=task_name)
 
                 if page_num > 1:
+                    search_diagnostics.phase = "翻页"
                     try:
                         current_response = await advance_search_page(
                             page, API_URL_PATTERN, random_sleep, timeout_ms=20000,
@@ -2753,7 +2772,20 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                     log_time(f"第 {page_num} 页响应无效，跳过。", task_name=task_name)
                     continue
 
-                basic_items = await _parse_search_results_json(await current_response.json(), f"第 {page_num} 页")
+                await require_page_login(page, task_name)
+                search_diagnostics.selected(current_response, page_num)
+                response_payload = await current_response.json()
+                if new_publish_option:
+                    observed_publish_days = _search_request_publish_days(getattr(current_response, "request", None))
+                    _detail_logger.debug(
+                        "发布时间筛选响应：页=%d/%d，选项=%s，预期 publishDays=%s，实际 publishDays=%s，条件一致=%s，HTTP=%s，闲鱼业务成功=%s",
+                        page_num, max_pages, new_publish_option, expected_publish_days, observed_publish_days,
+                        observed_publish_days == str(expected_publish_days), getattr(current_response, "status", None),
+                        _mtop_response_succeeded(response_payload),
+                        extra={"diagnostic": "detail", "stage": "发布时间筛选", "event": "publish_time_response"},
+                    )
+                basic_items = await _parse_search_results_json(response_payload, f"第 {page_num} 页")
+                parsed_item_count = len(basic_items)
                 if new_publish_option:
                     basic_items, excluded_by_publish_time = filter_items_by_publish_age(
                         basic_items,
@@ -2761,11 +2793,18 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                     )
                     if excluded_by_publish_time:
                         log_time(
-                            f"发布时间本地复核：{new_publish_option}，排除 {excluded_by_publish_time} 件超期、未知或无效时间的商品。",
+                            f"发布时间本地复核：{new_publish_option}，排除 {excluded_by_publish_time} 件超期、未知或无效时间的商品；各项原因请查看“详细日志”。",
                             task_name=task_name,
                             level="warning",
                         )
-                if not basic_items: break
+                if not basic_items:
+                    _detail_logger.debug(
+                        "商品列表处理停止：页=%d/%d，接口解析数量=%d，本地复核后数量=0，停止原因=%s，当前流程不再翻页",
+                        page_num, max_pages, parsed_item_count,
+                        "本地发布时间复核排除了本页全部商品" if parsed_item_count else "接口解析结果为空",
+                        extra={"diagnostic": "detail", "stage": "采集", "event": "empty_page_stop"},
+                    )
+                    break
 
                 if visual_settings["image_prefilter_enabled"]:
                     log_time(f"第 {page_num} 页图片预筛：逐件处理；通过的商品先写入去重历史。", task_name=task_name)
@@ -2872,6 +2911,7 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
 
                 total_items_on_page = len(basic_items)
                 for i, item_data in enumerate(basic_items, 1):
+                    set_item_context(extract_result_product_item_id({"商品信息": item_data}))
                     if debug_limit > 0 and processed_item_count >= debug_limit:
                         log_time(f"已达到调试上限 ({debug_limit})，停止获取新商品。", task_name=task_name)
                         stop_scraping = True
@@ -3239,6 +3279,7 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                                 log_time("结果命中去重（并发或历史数据），本次不通知。", task_name=task_name)
                                 continue
 
+                            log_time("商品已保存", task_name=task_name)
                             if should_notify and not save_meta.get("reprocessed"):
                                 log_time("结果首次入库且满足通知条件，开始发送通知。", task_name=task_name)
                                 await send_all_notifications(
@@ -3298,11 +3339,15 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                         # --- 修改: 增加关闭页面后的短暂整理时间 ---
                         await random_sleep(2, 4) # 原来是 (1, 2.5)
 
+                set_item_context("")
                 # --- 新增: 在处理完一页所有商品后，翻页前，增加一个更长的"休息"时间 ---
                 if not stop_scraping and page_num < max_pages:
                     print(f"--- 第 {page_num} 页处理完毕，准备翻页。执行一次页面间的长时休息... ---")
                     await random_sleep(25, 50)
 
+        except XianyuLoginRequired as e:
+            end_reason = str(e)
+            log_time(end_reason, task_name=task_name, level="error")
         except PriceSortApplyError as e:
             print(f"\n价格排序严格校验失败: {e.code} - {e}")
             end_reason = f"操作终止-结束原因：{e.code}:{e}"
@@ -3313,6 +3358,7 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
             print(f"\n公开信息浏览过程中发生未知错误: {e}")
             end_reason = f"操作终止-结束原因：公开信息浏览过程中发生未知错误: {e}"
         finally:
+            await search_diagnostics.close()
             if end_reason.startswith("RISK_CONTROL"):
                 log_time("人工验证流程已结束，正在结束任务...", task_name=task_name)
             else:

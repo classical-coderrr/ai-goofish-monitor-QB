@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Optional
 
 from src.logging_config import get_logger
+from src.log_pipeline import FILE_LOCK
 from src.log_retention import (
     _process_open_file_ids,
     has_reparse_ancestor,
@@ -82,29 +83,32 @@ def export_logs_package(
                     if "exports" in log_file.parts:
                         continue
                     
-                    if log_file.is_file():
-                        # 检查文件修改时间
-                        mtime = datetime.fromtimestamp(log_file.stat().st_mtime)
-                        if mtime < cutoff_time:
-                            continue
-                        
-                        # 检查大小限制
-                        file_size = log_file.stat().st_size
-                        if total_size + file_size > max_size_bytes:
-                            logger.warning(
-                                f"导出大小超限，跳过文件: {log_file.name}",
-                                extra={"event": "export_size_limit", "file": log_file.name}
-                            )
-                            continue
-                        
-                        # 添加到ZIP
-                        try:
-                            arcname = f"logs/{log_file.relative_to(log_path)}"
-                            zf.write(log_file, arcname)
-                            total_size += file_size
-                            file_count += 1
-                        except Exception as e:
-                            logger.error(f"读取日志文件失败: {log_file}, {e}")
+                    if log_file.name == '.log_index.json':
+                        continue
+                    with FILE_LOCK:
+                        if log_file.is_file():
+                            # 检查文件修改时间
+                            mtime = datetime.fromtimestamp(log_file.stat().st_mtime)
+                            if mtime < cutoff_time:
+                                continue
+
+                            # 检查大小限制
+                            file_size = log_file.stat().st_size
+                            if total_size + file_size > max_size_bytes:
+                                logger.warning(
+                                    f"导出大小超限，跳过文件: {log_file.name}",
+                                    extra={"event": "export_size_limit", "file": log_file.name}
+                                )
+                                continue
+
+                            # 添加到ZIP
+                            try:
+                                arcname = f"logs/{log_file.relative_to(log_path)}"
+                                zf.write(log_file, arcname)
+                                total_size += file_size
+                                file_count += 1
+                            except Exception as e:
+                                logger.error(f"读取日志文件失败: {log_file}, {e}")
         
         logger.info(
             f"日志导出成功: {zip_filename}",

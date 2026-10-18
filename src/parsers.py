@@ -4,6 +4,27 @@ from datetime import datetime
 
 from src.config import AI_DEBUG_MODE
 from src.utils import safe_get
+from src.logging_config import get_logger
+
+
+_detail_logger = get_logger(__name__, service="collector")
+
+
+def _time_diagnostic_value(value):
+    """只记录有界的时间标量，不转储接口载荷或复杂对象。"""
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return repr(value)[:160]
+    return f"<{type(value).__name__}，不记录复杂值>"
+
+
+def _publish_time_unit_hint(value):
+    if not isinstance(value, str) or not value.isdigit():
+        return "非数字字符串；当前解析器只接受数字字符串"
+    if len(value) == 10:
+        return "10位数字，疑似秒；当前解析仍按毫秒处理"
+    if len(value) == 13:
+        return "13位数字，符合毫秒时间戳长度"
+    return f"{len(value)}位数字，单位待核对；当前解析仍按毫秒处理"
 
 
 _EU_SHOE_SIZE = re.compile(r'(?:EU(?:R)?\s*)?(?:3\d|4\d|50)(?:\.5)?(?:\s*[-~～至到/、]\s*(?:3\d|4\d|50)(?:\.5)?)?\s*码?', re.IGNORECASE)
@@ -41,6 +62,7 @@ def extract_shoe_size(cpv_labels, item_label_ext_list) -> str:
 async def _parse_search_results_json(json_data: dict, source: str) -> list:
     """解析搜索API的JSON数据，返回基础商品信息列表。"""
     page_data = []
+    current_item_id = "未知"
     try:
         items = await safe_get(json_data, "data", "resultList", default=[])
         if not items:
@@ -65,8 +87,19 @@ async def _parse_search_results_json(json_data: dict, source: str) -> list:
             image_url = await safe_get(main_data, "picUrl", default="")
             pub_time_ts = click_params.get("publishTime", "")
             item_id = await safe_get(main_data, "itemId", default="未知ID")
+            current_item_id = str(item_id)
             original_price = await safe_get(main_data, "oriPrice", default="暂无")
             wants_count = await safe_get(click_params, "wantNum", default='NaN')
+
+            time_log_context = {"diagnostic": "detail", "event": "publish_time_parse", "item_id": str(item_id), "stage": "发布时间解析"}
+            _detail_logger.debug(
+                "发布时间原始字段：页=%s，位置=clickParam.args.publishTime，字段存在=%s，类型=%s，原始值=%s，单位提示=%s",
+                source, "publishTime" in click_params, type(pub_time_ts).__name__,
+                _time_diagnostic_value(pub_time_ts), _publish_time_unit_hint(pub_time_ts), extra=time_log_context,
+            )
+            parsed_publish_time = datetime.fromtimestamp(int(pub_time_ts)/1000).strftime("%Y-%m-%d %H:%M") if pub_time_ts.isdigit() else "未知时间"
+            _detail_logger.debug("发布时间解析结果：页=%s，解析值=%s，时区=%s，解析规则=本地时间/毫秒转秒/精确到分钟",
+                                 source, parsed_publish_time, datetime.now().astimezone().strftime("%Z %z"), extra=time_log_context)
 
 
             tags = []
@@ -87,12 +120,14 @@ async def _parse_search_results_json(json_data: dict, source: str) -> list:
                 "发货地区": area,
                 "卖家昵称": seller,
                 "商品链接": raw_link.replace("fleamarket://", "https://www.goofish.com/"),
-                "发布时间": datetime.fromtimestamp(int(pub_time_ts)/1000).strftime("%Y-%m-%d %H:%M") if pub_time_ts.isdigit() else "未知时间",
+                "发布时间": parsed_publish_time,
                 "商品ID": item_id
             })
         print(f"LOG: ({source}) 成功解析到 {len(page_data)} 条商品基础信息。")
         return page_data
     except Exception as e:
+        _detail_logger.debug("搜索结果解析中断：页=%s，已解析数量=%d，错误类型=%s，原因=%s", source, len(page_data), type(e).__name__, e,
+                             extra={"diagnostic": "detail", "stage": "发布时间解析", "item_id": current_item_id, "event": "search_parse_failed"})
         print(f"LOG: ({source}) JSON数据处理异常: {str(e)}")
         return []
 

@@ -13,6 +13,7 @@ from urllib.parse import quote
 from openai import APIStatusError
 from requests.exceptions import HTTPError
 from src.logging_config import get_logger
+from src.log_pipeline import managed_collector, flush_logs
 from src.portable.app_paths import get_portable_runtime_paths
 from src.jsonl_result_lock import FileLockTimeout, async_jsonl_result_lock
 
@@ -64,22 +65,14 @@ async def safe_get(data, *keys, default="暂无"):
 async def random_sleep(min_seconds: float, max_seconds: float):
     """异步等待一个在指定范围内的随机时间。"""
     delay = random.uniform(min_seconds, max_seconds)
-    print(f"   [延迟] 等待 {delay:.2f} 秒... (范围: {min_seconds}-{max_seconds}s)")
+    logger.debug("等待 %.2f 秒，范围 %s-%s 秒", delay, min_seconds, max_seconds)
     await asyncio.sleep(delay)
 
 
 def log_time(message: str, prefix: str = "", task_name: str = "", level: str = "info") -> None:
-    """在日志前加上 YY-MM-DD HH:MM:SS 时间戳、任务名称和日志级别的统一格式打印。"""
-    try:
-        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    except Exception:
-        timestamp = "--:--:--"
-    
-    # 统一日志格式，确保任务名称使用方括号包裹，级别也使用方括号包裹
-    task_prefix = f"[{task_name}]" if task_name else "[系统]"
-    level_prefix = f"[{level.upper()}]" if level else "[INFO]"
-    
-    print(f"[{timestamp}] {task_prefix} {level_prefix} {prefix}{message}")
+    """商品进度进入统一日志，级别和上下文在传输中保留。"""
+    extra = {"task_name": task_name} if task_name else {}
+    getattr(logger, level.lower(), logger.info)(f"{prefix}{message}", extra=extra)
 
 
 def convert_goofish_link(url: str) -> str:
@@ -388,6 +381,12 @@ def format_registration_days(total_days: int) -> str:
 
 def write_log(message):
     """将日志消息写入到 fetcher.log 文件中"""
+    from src import logging_config
+    if managed_collector() or getattr(logging_config, "_logging_initialized", False):
+        logger.info(message)
+        if not managed_collector():
+            flush_logs()
+        return
     portable_paths = get_portable_runtime_paths()
     log_dir = str(portable_paths.data_path("logs")) if portable_paths is not None else "logs"
     os.makedirs(log_dir, exist_ok=True)
