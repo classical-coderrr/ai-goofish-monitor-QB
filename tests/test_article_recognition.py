@@ -570,6 +570,9 @@ def test_agent_checks_images_beyond_first_nine(tmp_path, monkeypatch, title, var
 
         async def create(self, **kwargs):
             prompt = kwargs["messages"][0]["content"][0]["text"]
+            assert "即使已经找到货号或鞋码，也必须扫描完本批所有图片" in prompt
+            assert "EUR 42.5、eur 39、EU 40" in prompt
+            assert f"本批为第{len(batches)}批，共2批" in prompt
             if len(batches) == 1:
                 assert "本批第1张是商品主图" in prompt
                 assert "主图无法确定货号时，必须继续逐张参考本批其余图片" in prompt
@@ -585,6 +588,10 @@ def test_agent_checks_images_beyond_first_nine(tmp_path, monkeypatch, title, var
                                   "evidence": "吊牌 CD-456"})
             if variants[len(batches) - 1] is None:
                 raw = json.dumps({"status": "not_found", "sku": "", "upc": ""})
+            if len(batches) == 2:
+                payload = json.loads(raw)
+                payload.update(shoe_size="39", shoe_size_evidence="eur 39", shoe_size_image_index=2)
+                raw = json.dumps(payload)
             return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=raw))])
 
         async def __aenter__(self):
@@ -605,6 +612,9 @@ def test_agent_checks_images_beyond_first_nine(tmp_path, monkeypatch, title, var
     assert result["status"] == ("found" if expected_sku else "not_found")
     assert result["sku"] == expected_sku
     assert result.get("evidence_image_index") == expected_index
+    assert result["shoe_size"] == "39"
+    assert result["shoe_size_evidence"] == "eur 39"
+    assert result["shoe_size_image_index"] == 11
 
 
 @pytest.mark.parametrize("evidence_index,main_available", [(1, True), (2, True), (2, False)])
@@ -650,6 +660,8 @@ def test_default_codex_model_receives_main_image_and_visual_question(tmp_path, m
             assert "网页搜索" in prompt
             assert "标题没有可靠的欧码" in prompt and "不强制按成人版" in prompt
             assert "其他相关网页" in prompt
+            assert "完成本批所有图片的鞋码检查后再输出" in prompt
+            assert "即使已经找到货号或鞋码，也必须扫描完本批所有图片" in prompt
             assert kwargs["allow_web_search"] is True
             assert kwargs["timeout_seconds"] == recognition.WEB_SEARCH_TIMEOUT
             assert len(prepared.local_paths) == (2 if main_available else 1)
