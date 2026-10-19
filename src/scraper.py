@@ -44,6 +44,7 @@ from src.parsers import (
 )
 from src.publish_time_filter import PUBLISH_AGE_LIMITS_DAYS, filter_items_by_publish_age
 from src.keyword_filter import missing_product_keywords
+from src.price_filter import price_rejection_reason
 from src.detail_requests import load_detail_response
 from src.search_diagnostics import SearchDiagnostics
 from src.xianyu_login import XianyuLoginRequired, require_page_login
@@ -66,6 +67,7 @@ from src.search_requests import (
     is_search_request as _is_search_request,
     mtop_response_succeeded as _mtop_response_succeeded,
     search_request_publish_days as _search_request_publish_days,
+    search_request_matches_price_range as _search_request_matches_price_range,
 )
 
 # 新结构下推荐等级的推荐集合（与运行期口径一致）
@@ -2610,21 +2612,17 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                             await random_sleep(1, 2)
                             continue
 
-                        # 先填值。注意：清空输入框(fill "") 会触发一次“未过滤”的搜索请求，
-                        # 若把填值放进 expect_response 监听，会捕获到该未过滤响应并被当作最终结果，
-                        # 导致价格区间失效（采集到区间外商品）。
-                        if has_min_price:
-                            await _fill_price_input(min_input, min_price, "最低价")
-                        if has_max_price:
-                            await _fill_price_input(max_input, max_price, "最高价")
-
-                        # 绑定提交动作之后新发出的 request，再取该 request 对应的 response。
-                        # 这样此前 fill 触发但仍在途的未过滤响应不会抢占最终结果。
+                        # 输入/失焦可能已自动提交；从填值前开始监听，只接受完整价格区间。
+                        # 清空输入及只填最低价产生的中间请求不会被采用。
                         async def _submit_and_wait():
+                            if has_min_price:
+                                await _fill_price_input(min_input, min_price, "最低价")
+                            if has_max_price:
+                                await _fill_price_input(max_input, max_price, "最高价")
                             await _submit_price_filter(min_input, max_input, attempt)
                             await random_sleep(1.2, 2.5)
 
-                        final_response = await _capture_new_request_response(
+                        price_response = await _capture_new_request_response(
                             page,
                             API_URL_PATTERN,
                             _submit_and_wait,
@@ -2632,8 +2630,10 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                             expected_keyword=keyword,
                             expected_page_number=1,
                             filters_changed_from=_last_search_request(),
+                            expected_price_range=(min_price, max_price),
                         )
-                        if final_response and final_response.ok:
+                        if price_response and price_response.ok and _mtop_response_succeeded(await price_response.json()):
+                            final_response = price_response
                             price_filter_applied = True
                             log_time(
                                 f"价格筛选提交成功（第{attempt}/{max_price_retry}次）。",
@@ -2664,7 +2664,8 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                         )
 
                 if not price_filter_applied:
-                    log_time("价格筛选已达到最大重试次数，降级继续执行后续流程。", task_name=task_name)
+                    log_time("价格筛选未确认成功，为避免使用未筛选的旧列表，任务停止。", task_name=task_name, level="error")
+                    raise RuntimeError("PRICE_FILTER_NOT_APPLIED")
 
             if expected_publish_days is not None:
                 async def _publish_age_response_is_valid(response):
@@ -2775,6 +2776,15 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                 await require_page_login(page, task_name)
                 search_diagnostics.selected(current_response, page_num)
                 response_payload = await current_response.json()
+                if has_min_price or has_max_price:
+                    if not _search_request_matches_price_range(
+                        getattr(current_response, "request", None), min_price, max_price,
+                    ) or not _mtop_response_succeeded(response_payload):
+                        log_time(
+                            f"第 {page_num} 页请求未保留价格区间 {min_price or '不限'}–{max_price or '不限'}，或闲鱼业务响应失败；任务停止。",
+                            task_name=task_name, level="error",
+                        )
+                        raise RuntimeError("PRICE_FILTER_NOT_APPLIED")
                 if new_publish_option:
                     observed_publish_days = _search_request_publish_days(getattr(current_response, "request", None))
                     _detail_logger.debug(
@@ -2912,6 +2922,13 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                 total_items_on_page = len(basic_items)
                 for i, item_data in enumerate(basic_items, 1):
                     set_item_context(extract_result_product_item_id({"商品信息": item_data}))
+                    price_rejection = price_rejection_reason(item_data.get("当前售价"), min_price, max_price)
+                    if price_rejection:
+                        log_time(
+                            f"价格本地复核未通过，跳过商品 #{item_data.get('商品ID', '未知')}：{price_rejection}。",
+                            task_name=task_name, level="warning",
+                        )
+                        continue
                     if debug_limit > 0 and processed_item_count >= debug_limit:
                         log_time(f"已达到调试上限 ({debug_limit})，停止获取新商品。", task_name=task_name)
                         stop_scraping = True

@@ -6,6 +6,8 @@ import json
 import re
 from urllib.parse import parse_qs, urlsplit
 
+from src.price_filter import parse_price_amount
+
 
 NEXT_PAGE_SELECTOR = (
     "button[class*='search-pagination-arrow-container']"
@@ -163,12 +165,57 @@ def _filter_semantics(data):
     return {field: data.get(field) for field in _FILTER_FIELDS if field in data}
 
 
+def search_request_matches_price_range(request, min_price=None, max_price=None):
+    """核对实际已选的 priceRange，不把输入框回读或候选选项当作提交成功。"""
+    expected = []
+    for value in (min_price, max_price):
+        if value is None or str(value).strip() == "":
+            expected.append(None)
+        else:
+            amount = parse_price_amount(value)
+            if amount is None:
+                return False
+            expected.append(amount)
+    if expected == [None, None]:
+        return True
+    data = search_request_data(request)
+    if data is None:
+        return False
+    filters = data.get("propValueStr")
+    if isinstance(filters, str):
+        try:
+            filters = json.loads(filters)
+        except (TypeError, ValueError):
+            return False
+    selected = filters.get("searchFilter") if isinstance(filters, dict) else None
+    if not isinstance(selected, str):
+        return False
+    ranges = [token.partition(":")[2] for token in selected.split(";")
+              if token.partition(":")[0].strip() == "priceRange"]
+    if len(ranges) != 1:
+        return False
+    parts = ranges[0].split(",")
+    if len(parts) != 2:
+        return False
+    actual = []
+    for part in parts:
+        part = part.strip()
+        amount = None if part in {"", "undefined"} else parse_price_amount(part)
+        if amount is None and part not in {"", "undefined"}:
+            return False
+        actual.append(amount)
+    # 仅设置最高价时，闲鱼可能把空的最低价序列化为 0。
+    if expected[0] is None and actual[0] == 0:
+        actual[0] = None
+    return actual == expected
+
+
 def _matches_search_intent(request, expected_keyword=None, expected_page_number=None,
                            filters_changed_from=None, filters_same_as=None,
-                           expected_publish_days=None):
+                           expected_publish_days=None, expected_price_range=None):
     if all(value is None for value in (
         expected_keyword, expected_page_number, filters_changed_from, filters_same_as,
-        expected_publish_days,
+        expected_publish_days, expected_price_range,
     )):
         return True
     data = search_request_data(request)
@@ -182,6 +229,8 @@ def _matches_search_intent(request, expected_keyword=None, expected_page_number=
         expected_days = _normalize_publish_days(expected_publish_days)
         if expected_days is None or search_request_publish_days(request) != expected_days:
             return False
+    if expected_price_range is not None and not search_request_matches_price_range(request, *expected_price_range):
+        return False
     if filters_changed_from is not None:
         previous = search_request_data(filters_changed_from)
         if previous is None or _filter_semantics(data) == _filter_semantics(previous):
@@ -229,7 +278,7 @@ async def expect_new_search_response(page, url_pattern: str, timeout_ms: int = 2
 async def capture_new_request_response(page, url_pattern: str, action, timeout_ms: int = 12000,
                                        expected_keyword=None, expected_page_number=None,
                                        filters_changed_from=None, filters_same_as=None,
-                                       expected_publish_days=None):
+                                       expected_publish_days=None, expected_price_range=None):
     """只取动作之后新请求的响应，整个动作/请求/响应等待共享同一上限。"""
     if timeout_ms <= 0:
         raise ValueError("请求等待上限必须大于零")
@@ -239,6 +288,7 @@ async def capture_new_request_response(page, url_pattern: str, action, timeout_m
             lambda request: is_search_request(request, url_pattern) and _matches_search_intent(
                 request, expected_keyword, expected_page_number, filters_changed_from, filters_same_as,
                 expected_publish_days=expected_publish_days,
+                expected_price_range=expected_price_range,
             ), timeout=timeout_ms,
         ) as request_info:
             await action()
