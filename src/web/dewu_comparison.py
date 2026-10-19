@@ -28,6 +28,10 @@ class CorrectionInput(ItemInput):
     sku_id: int | None = Field(default=None, gt=0)
 
 
+class AutoCalculationInput(BaseModel):
+    auto_calculate: bool = Field(strict=True)
+
+
 class RefreshInput(SalesThresholdFilters):
     filename: str = "all"
     recommended_only: bool = False
@@ -53,6 +57,10 @@ def _row(payload: ItemInput, owner: str) -> dict:
     return row
 
 
+def _runtime(owner: str) -> dict:
+    return {**comparison.runtime_status(), "auto_calculate": comparison.get_auto_calculate(owner)}
+
+
 def _list(owner: str, page: int, limit: int) -> dict:
     items = []
     counts = {"queued": 0, "running": 0, "manual": 0, "complete": 0, "partial": 0}
@@ -74,7 +82,7 @@ def _list(owner: str, page: int, limit: int) -> dict:
                       "candidates": state.get("candidates") or [], "updated_at": state.get("updated_at", "")})
     items.sort(key=lambda row: row["updated_at"], reverse=True)
     return {"items": items[(page - 1) * limit:page * limit], "total_items": len(items),
-            "page": page, "counts": counts, "runtime": comparison.runtime_status()}
+            "page": page, "counts": counts, "runtime": _runtime(owner)}
 
 
 @router.get("")
@@ -91,8 +99,28 @@ async def list_manual(page: int = Query(1, ge=1), limit: int = Query(20, ge=1, l
 
 @router.get("/status")
 async def get_status(user: dict = Depends(get_current_user_required)):
-    _owner(user)
-    return {**comparison.runtime_status(), "can_manage": has_category(user, "tasks") or has_category(user, "ai")}
+    owner = _owner(user)
+    try:
+        runtime = await asyncio.to_thread(_runtime, owner)
+        return {**runtime, "can_manage": has_category(user, "tasks") or has_category(user, "ai")}
+    except Exception as exc:
+        logger.exception("读取自动计算差价设置失败")
+        raise HTTPException(status_code=500, detail="读取自动计算差价设置失败，请稍后重试。") from exc
+
+
+@router.post("/settings")
+async def set_settings(payload: AutoCalculationInput, user: dict = Depends(get_current_user_required)):
+    owner = _owner(user, write=True)
+    try:
+        await asyncio.to_thread(comparison.set_auto_calculate, owner, payload.auto_calculate)
+        return {"auto_calculate": payload.auto_calculate}
+    except Exception as exc:
+        logger.exception("保存自动计算差价设置失败")
+        if STORAGE_BACKEND() == "postgres":
+            from src.storage.postgres_adapter import ApiConfigRevisionConflict
+            if isinstance(exc, ApiConfigRevisionConflict):
+                raise HTTPException(status_code=409, detail="配置已变化，请刷新后重试。") from exc
+        raise HTTPException(status_code=500, detail="保存自动计算差价设置失败，请刷新后重试。") from exc
 
 
 async def _enqueue(payload: ItemInput, owner: str, manual=None):

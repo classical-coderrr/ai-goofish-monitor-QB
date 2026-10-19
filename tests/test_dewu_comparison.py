@@ -40,6 +40,7 @@ def local(tmp_path, monkeypatch):
     monkeypatch.setattr(dc, "_cursor", None)
     monkeypatch.setattr(dc, "_blocked", "")
     monkeypatch.setattr(dc, "_paused", False)
+    monkeypatch.setenv(dc.AUTO_CALCULATE_KEY, "true")
     path = tmp_path / "jsonl" / "测试_full_data.jsonl"
 
     def save(*rows):
@@ -368,7 +369,7 @@ def test_postgres_lock_merge_and_owner_filter(monkeypatch):
     def get_session():
         yield session
 
-    monkeypatch.setattr(dc, "get_storage", lambda: SimpleNamespace(get_session=get_session))
+    monkeypatch.setattr(dc, "get_storage", lambda: SimpleNamespace(get_session=get_session, get_default_api_config=lambda owner: {}))
     ref = dc._ref({"商品信息": copy.deepcopy(data)}, "00000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000002")
     job = dc.prepare(ref)
     stored.product_info[ar.STATE_KEY]["evidence"] = "并发识别证据"
@@ -377,6 +378,131 @@ def test_postgres_lock_merge_and_owner_filter(monkeypatch):
     filters = query.filter.call_args.args
     assert "owner_id" in str(filters[1])
     query.with_for_update.assert_called()
+
+
+def test_auto_calculate_off_preserves_results_and_stops_history_recognition(local, monkeypatch):
+    path, save = local
+    existing = record("1")
+    successful(existing["商品信息"])
+    history = record("2", size="")
+    history["商品信息"].pop(ar.STATE_KEY)
+    save(existing, history, record("3"))
+    previous = path.read_bytes()
+    monkeypatch.setenv(dc.AUTO_CALCULATE_KEY, "false")
+    for ref in dc.iter_rows():
+        assert dc.prepare(ref) is None
+    assert path.read_bytes() == previous
+    assert dc.comparison(existing["商品信息"])["profit_cents"] == 8163
+    monkeypatch.setenv(dc.AUTO_CALCULATE_KEY, "true")
+    assert dc.prepare(next(row for row in dc.iter_rows() if row["item_id"] == "3")) is not None
+
+
+def test_manual_updates_and_retries_still_run_when_automatic_is_off(local, monkeypatch):
+    _, save = local
+    save(record())
+    monkeypatch.setenv(dc.AUTO_CALCULATE_KEY, "false")
+    ref = next(dc.iter_rows())
+    assert dc.enqueue(ref)
+    job = dc.prepare(next(dc.iter_rows()))
+    assert job is not None
+    assert dc.finish(job, {"status": "queued", "error": "暂时失败", "next_run_at": ""})
+    retry = dc.prepare(next(dc.iter_rows()))
+    assert retry is not None
+    with patch.object(dc, "query_live", new=AsyncMock(return_value=report())):
+        result = asyncio.run(dc.run_query(retry))
+    assert dc.finish(retry, result)
+    info = next(dc.iter_rows())["record"]["商品信息"]
+    assert info[dc.STATE_KEY]["status"] == "complete"
+    assert "requested_manually" not in info[dc.STATE_KEY]
+
+
+def test_disabling_after_claim_allows_inflight_result_but_stops_next_item(local, monkeypatch):
+    _, save = local
+    save(record("1"), record("2"))
+    rows = list(dc.iter_rows())
+    job = dc.prepare(rows[0])
+    monkeypatch.setenv(dc.AUTO_CALCULATE_KEY, "false")
+    with patch.object(dc, "query_live", new=AsyncMock(return_value=report())):
+        outcome = asyncio.run(dc.run_query(job))
+    assert dc.finish(job, outcome)
+    assert dc.prepare(rows[1]) is None
+
+
+def test_local_setting_is_saved_and_loaded_on_fresh_environment(local, monkeypatch):
+    from src import config
+    path, _ = local
+    monkeypatch.setattr(config, "PORTABLE_MODE", False)
+    assert dc.get_auto_calculate()
+    dc.set_auto_calculate("local_admin", False)
+    assert not dc.get_auto_calculate()
+    env_text = (path.parent.parent / ".env").read_text(encoding="utf-8")
+    assert f"{dc.AUTO_CALCULATE_KEY}=false" in env_text
+    from dotenv import dotenv_values
+    saved = dotenv_values(path.parent.parent / ".env")
+    monkeypatch.setenv(dc.AUTO_CALCULATE_KEY, saved[dc.AUTO_CALCULATE_KEY])
+    assert not dc.get_auto_calculate()
+    dc.resume()
+    assert not dc.get_auto_calculate()
+
+
+def test_postgres_setting_is_owned_and_only_patches_its_config_field(monkeypatch):
+    monkeypatch.setattr(dc, "STORAGE_BACKEND", lambda: "postgres")
+    configs = {
+        "owner-a": {"id": "config-a", "config_revision": 3, "extra_config": {"ARTICLE_RECOGNITION_CONFIG_ID": "vision-a"}},
+        "owner-b": {"id": "config-b", "config_revision": 4, "extra_config": {}},
+    }
+    storage = Mock()
+    storage.get_default_api_config.side_effect = lambda owner: copy.deepcopy(configs[owner])
+    storage.get_default_api_config_with_revision.side_effect = lambda owner: copy.deepcopy(configs[owner])
+
+    def update(owner, revision, config_id, patch):
+        assert revision == configs[owner]["config_revision"]
+        configs[owner]["extra_config"].update(patch["extra_config"])
+    storage.update_default_api_config_fields.side_effect = update
+    monkeypatch.setattr(dc, "get_storage", lambda: storage)
+    assert dc.get_auto_calculate("owner-a")
+    dc.set_auto_calculate("owner-a", False)
+    assert not dc.get_auto_calculate("owner-a")
+    assert dc.get_auto_calculate("owner-b")
+    assert configs["owner-a"]["extra_config"]["ARTICLE_RECOGNITION_CONFIG_ID"] == "vision-a"
+    storage.update_default_api_config_fields.assert_called_once_with(
+        "owner-a", 3, "config-a", {"extra_config": {dc.AUTO_CALCULATE_KEY: False}})
+
+
+def test_auto_calculate_api_permissions_and_validation(local, monkeypatch):
+    from src import config
+    monkeypatch.setattr(config, "PORTABLE_MODE", False)
+    with client_for({"role": "viewer", "id": "viewer"}) as client:
+        status = client.get("/api/dewu-comparison/status").json()
+        assert status["auto_calculate"] is True
+        assert status["can_manage"] is False
+        assert client.post("/api/dewu-comparison/settings", json={"auto_calculate": False}).status_code == 403
+    with client_for({"role": "operator", "id": "operator"}) as client:
+        for invalid in ("false", 0, 1, None):
+            assert client.post("/api/dewu-comparison/settings", json={"auto_calculate": invalid}).status_code == 422
+        assert client.post("/api/dewu-comparison/settings", json={"auto_calculate": False}).json()["auto_calculate"] is False
+        assert client.get("/api/dewu-comparison/status").json()["auto_calculate"] is False
+        assert client.get("/api/dewu-comparison").json()["runtime"]["auto_calculate"] is False
+        assert client.post("/api/dewu-comparison/settings", json={"auto_calculate": True}).json()["auto_calculate"] is True
+
+
+def test_auto_calculate_api_handles_config_read_and_write_failures(local):
+    with client_for({"role": "operator", "id": "operator"}) as client:
+        with patch.object(dc, "get_auto_calculate", side_effect=OSError("offline read failure")):
+            assert client.get("/api/dewu-comparison/status").status_code == 500
+        with patch.object(dc, "set_auto_calculate", side_effect=OSError("offline write failure")):
+            assert client.post("/api/dewu-comparison/settings", json={"auto_calculate": False}).status_code == 500
+
+
+def test_auto_calculate_api_uses_authenticated_owner_and_reports_conflicts(local, monkeypatch):
+    with client_for({"role": "operator", "id": "owner-a"}) as client:
+        with patch.object(dc, "set_auto_calculate") as setter:
+            assert client.post("/api/dewu-comparison/settings", json={"auto_calculate": False, "owner_id": "owner-b"}).status_code == 200
+            setter.assert_called_once_with("owner-a", False)
+        from src.storage.postgres_adapter import ApiConfigRevisionConflict
+        monkeypatch.setattr(api, "STORAGE_BACKEND", lambda: "postgres")
+        with patch.object(dc, "set_auto_calculate", side_effect=ApiConfigRevisionConflict(9)):
+            assert client.post("/api/dewu-comparison/settings", json={"auto_calculate": False}).status_code == 409
 
 
 def test_model_size_requires_visible_eu_evidence():

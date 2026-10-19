@@ -79,6 +79,11 @@ var templates = {
                         </div>
                     </div>
                     <form id="dewu-filter-panel" class="dewu-filter-panel" hidden>
+                        <div class="dewu-auto-control">
+                            <label for="dewu-auto-calculate">自动计算差价</label>
+                            <label class="switch"><input id="dewu-auto-calculate" type="checkbox" disabled aria-label="自动计算差价"><span class="slider round"></span></label>
+                            <span>关闭后暂停自动比较，保留已有结果和手动更新；正在进行的一次比较会完成。</span>
+                        </div>
                         <label>最低差价（元）<input id="dewu-min-profit" type="number" min="0" step="0.01" required placeholder="例如 100.00"></label>
                         <fieldset><legend>参考销量（至少选择一项，最低销量留空则不限制）</legend>
                             <div class="dewu-period"><label><input type="checkbox" name="dewu-days" value="7" checked>7 天</label><label class="dewu-sales-label" for="dewu-min-sales-7">至少<input id="dewu-min-sales-7" type="number" min="0" step="1" inputmode="numeric" placeholder="不限制">单</label></div>

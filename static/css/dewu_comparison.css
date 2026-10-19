@@ -4,6 +4,9 @@
 .dewu-filter-panel fieldset { display: flex; flex-wrap: wrap; gap: 14px; min-width: 0; border: 1px solid #ddd; border-radius: 6px; padding: 10px; }
 .dewu-filter-panel fieldset label { flex-direction: row; align-items: center; }
 .dewu-filter-panel input[type=checkbox] { width: auto; }
+.dewu-auto-control { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; width: 100%; }
+.dewu-auto-control > span { color: #666; font-size: 13px; }
+.dewu-filter-panel .dewu-auto-control .switch input { width: 0; }
 .dewu-period { display: flex; flex-direction: column; gap: 8px; }
 .dewu-filter-panel .dewu-sales-label { display: flex; flex-direction: row; align-items: center; gap: 6px; }
 .dewu-filter-panel .dewu-sales-label input { width: 92px; max-width: 92px; box-sizing: border-box; }

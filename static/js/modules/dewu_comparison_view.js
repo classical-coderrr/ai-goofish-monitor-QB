@@ -55,9 +55,12 @@ async function dewuRequest(path, body) {
 }
 
 function dewuRuntimeText(runtime) {
-    if (runtime.blocked_reason) return `得物查询已暂停：${runtime.blocked_reason}。修复登录或配置后可点击“恢复查询”。`;
-    if (runtime.paused) return '得物查询正在暂停，等待当前操作完成。';
-    return '新旧商品在后台分批比较；价格更新请使用更新入口。';
+    const automatic = runtime.auto_calculate === false
+        ? '自动计算差价已关闭；已有结果仍可筛选，可手动更新。正在进行的一次比较会完成。'
+        : '新旧商品在后台分批比较；价格更新请使用更新入口。';
+    if (runtime.blocked_reason) return `${automatic} 得物查询已暂停：${runtime.blocked_reason}。修复登录或配置后可点击“恢复查询”。`;
+    if (runtime.paused) return `${automatic} 得物查询正在暂停，等待当前操作完成。`;
+    return automatic;
 }
 
 function renderDewuCardDetails(item) {
@@ -87,6 +90,25 @@ async function initializeDewuResults() {
     const toggle = document.getElementById('toggle-dewu-filter');
     const minimum = document.getElementById('dewu-min-profit');
     const status = document.getElementById('dewu-results-status');
+    const autoCalculate = document.getElementById('dewu-auto-calculate');
+    let currentAutomatic = true;
+    let currentRuntime = {};
+    autoCalculate.addEventListener('change', async () => {
+        const requested = autoCalculate.checked;
+        autoCalculate.disabled = true;
+        try {
+            const saved = await dewuRequest('/settings', { auto_calculate: requested });
+            currentAutomatic = saved.auto_calculate;
+            autoCalculate.checked = currentAutomatic;
+            currentRuntime = { ...currentRuntime, auto_calculate: currentAutomatic };
+            status.textContent = [dewuFilterSummary(), dewuRuntimeText(currentRuntime)].filter(Boolean).join(' ');
+        } catch (error) {
+            autoCalculate.checked = currentAutomatic;
+            status.textContent = error.message;
+        } finally {
+            autoCalculate.disabled = !dewuCanManage;
+        }
+    });
     minimum.value = dewuFilterState.minimum ?? '';
     panel.querySelectorAll('[name="dewu-days"]').forEach(input => {
         const day = Number(input.value);
@@ -170,7 +192,11 @@ async function initializeDewuResults() {
     });
     try {
         const runtime = await dewuRequest('/status');
+        currentRuntime = runtime;
         dewuCanManage = runtime.can_manage;
+        currentAutomatic = runtime.auto_calculate !== false;
+        autoCalculate.checked = currentAutomatic;
+        autoCalculate.disabled = !dewuCanManage;
         document.getElementById('refresh-dewu-range').hidden = !dewuCanManage;
         status.textContent = [dewuFilterSummary(), dewuRuntimeText(runtime)].filter(Boolean).join(' ');
         // 权限请求可能晚于商品列表，完成后重新呈现按钮。

@@ -23,6 +23,15 @@ test('差价入口位于高级筛选右侧，周期为多选且最低差价必�
     assert.match(html, /id="dewu-min-sales-7"[^>]+step="1"/);
     assert.match(html, /id="dewu-min-sales-30"[^>]+disabled/);
     assert.match(html, /id="dewu-min-sales-60"[^>]+disabled/);
+    assert.match(html, /id="dewu-auto-calculate"[^>]+disabled/);
+    assert.match(html, /自动计算差价/);
+});
+
+test('关闭自动计算的提示保留手动更新并不混淆筛选状态', () => {
+    assert.match(context.dewuRuntimeText({ auto_calculate: false }), /已关闭/);
+    assert.match(context.dewuRuntimeText({ auto_calculate: false }), /手动更新/);
+    assert.match(context.dewuRuntimeText({ auto_calculate: true }), /后台分批比较/);
+    assert.match(context.dewuRuntimeText({ auto_calculate: false, blocked_reason: '凭证失效' }), /凭证失效/);
 });
 
 test('销量参数区分零和留空，且只启用已选周期', () => {

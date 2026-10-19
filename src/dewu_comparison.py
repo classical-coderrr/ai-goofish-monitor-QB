@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 
 from src import article_recognition as recognition
-from src.config import STORAGE_BACKEND
+from src.config import STORAGE_BACKEND, get_bool_env_value, save_env_settings
 from src.logging_config import get_logger
 from src.log_context import product_scope
 from src.storage import get_storage
@@ -20,6 +20,7 @@ from src.web.mendao_query import MendaoQueryError, query_live
 
 logger = get_logger(__name__, service="web")
 STATE_KEY = "_dewu_comparison"
+AUTO_CALCULATE_KEY = "DEWU_AUTO_CALCULATE"
 FATAL_CODES = {"AUTH_EXPIRED", "VERIFICATION_REQUIRED", "CREDENTIAL_UNAVAILABLE", "SIGNING_UNAVAILABLE"}
 _paused = False
 _active = False
@@ -31,6 +32,29 @@ _cursor = None
 
 def now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def get_auto_calculate(owner_id: str = "") -> bool:
+    """默认保持现有开启行为，PostgreSQL 配置按所属用户读取。"""
+    if STORAGE_BACKEND() == "postgres":
+        if not owner_id:
+            return False
+        config = get_storage().get_default_api_config(owner_id) or {}
+        extra = config.get("extra_config") if isinstance(config.get("extra_config"), dict) else {}
+        return extra.get(AUTO_CALCULATE_KEY, True) is True
+    return get_bool_env_value(AUTO_CALCULATE_KEY, True)
+
+
+def set_auto_calculate(owner_id: str, enabled: bool) -> None:
+    if STORAGE_BACKEND() == "postgres":
+        storage = get_storage()
+        config = storage.get_default_api_config_with_revision(owner_id) or {}
+        storage.update_default_api_config_fields(
+            owner_id, int(config.get("config_revision") or 0), str(config.get("id") or ""),
+            {"extra_config": {AUTO_CALCULATE_KEY: enabled}},
+        )
+    else:
+        save_env_settings({AUTO_CALCULATE_KEY: "true" if enabled else "false"}, [AUTO_CALCULATE_KEY])
 
 
 def money_cents(value) -> int | None:
@@ -246,9 +270,13 @@ def _scan_batch() -> list[dict]:
 def prepare(ref: dict) -> dict | None:
     job = None
     transition = {}
+    auto_calculate = get_auto_calculate(ref.get("owner_id", ""))
 
     def update(info):
         nonlocal job
+        existing = info.get(STATE_KEY) or {}
+        if not auto_calculate and not existing.get("requested_manually"):
+            return False
         fresh = STATE_KEY not in info
         state = info.setdefault(STATE_KEY, {"status": "queued", "attempts": 0})
         if state.get("status") in {"complete", "partial"} and not comparison(info):
@@ -348,6 +376,8 @@ def finish(job: dict, outcome: dict) -> bool:
         if state.get("run_token") != job["run_token"] or inputs(info) != job["values"]:
             return False
         state.update(outcome, updated_at=now(), run_token="", lease_until="")
+        if outcome.get("status") != "queued":
+            state.pop("requested_manually", None)
         return True
     applied = mutate(job, update)
     if applied:
@@ -374,7 +404,8 @@ def enqueue(ref: dict, manual: dict | None = None) -> bool:
         if manual is not None:
             state["manual"] = {**manual, "updated_at": now()}
             state["candidates"] = []
-        state.update(status="queued", attempts=0, run_token="", lease_until="", next_run_at="", error="", updated_at=now())
+        state.update(status="queued", attempts=0, run_token="", lease_until="", next_run_at="", error="", updated_at=now(),
+                     requested_manually=True)
         return True
     return mutate(ref, update)
 
