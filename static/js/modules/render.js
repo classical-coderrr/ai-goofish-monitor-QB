@@ -666,6 +666,9 @@ function setupNotificationTabs() {
         if (!target) return;
         activateTab(target.dataset.tab);
     });
+    if (typeof initializeBrowserWindowControl === 'function') {
+        void initializeBrowserWindowControl(tabContainer);
+    }
 }
 
 

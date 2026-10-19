@@ -1,5 +1,108 @@
 // 通知视图（本地模式使用 .env，服务器模式使用用户私有配置）
 
+async function initializeBrowserWindowControl(tabContainer) {
+    if (!tabContainer || tabContainer.querySelector('#xianyu-browser-window-button')) return;
+    const button = document.createElement('button');
+    button.id = 'xianyu-browser-window-button';
+    button.type = 'button';
+    button.className = 'notification-browser-toggle';
+    button.setAttribute('role', 'switch');
+    button.setAttribute('aria-label', '隐藏闲鱼浏览器窗口');
+    const hint = '仅影响当前账号下次启动的采集任务，人工验证窗口仍可能显示。';
+    button.title = hint;
+    button.disabled = true;
+    button.textContent = '闲鱼窗口：加载中';
+    tabContainer.appendChild(button);
+    let settings = null;
+    let busy = false;
+    const current = () => button.isConnected && tabContainer.querySelector('#xianyu-browser-window-button') === button;
+    const render = () => {
+        if (!current()) return;
+        button.textContent = settings ? `闲鱼窗口：${settings.hide_window ? '隐藏' : '显示'}` : '闲鱼窗口：重试';
+        button.setAttribute('aria-checked', settings?.hide_window ? 'true' : 'false');
+        button.disabled = busy || settings?.can_show_window === false;
+        button.title = settings?.can_show_window === false ? '当前 Docker 部署不支持显示采集窗口。' : hint;
+    };
+    const request = async (method, payload) => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 10000);
+        try {
+            const response = await fetch('/api/settings/browser', {
+                method, signal: controller.signal, cache: 'no-store',
+                ...(payload ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) } : {}),
+            });
+            if (!response.ok) {
+                let detail;
+                try {
+                    detail = (await response.json()).detail;
+                } catch (parseError) {
+                    console.error('读取窗口设置错误响应失败:', parseError);
+                }
+                const error = new Error(typeof detail === 'string' ? detail : '窗口设置请求失败，请稍后重试。');
+                error.status = response.status;
+                throw error;
+            }
+            const data = await response.json();
+            if (typeof data.hide_window !== 'boolean' || typeof data.can_show_window !== 'boolean') {
+                throw new Error('窗口设置响应无效，请重试。');
+            }
+            return data;
+        } finally {
+            clearTimeout(timer);
+        }
+    };
+    const load = async () => {
+        const data = await request('GET');
+        if (current()) settings = data;
+    };
+    button.addEventListener('click', async () => {
+        if (busy || !current() || button.disabled) return;
+        busy = true;
+        button.disabled = true;
+        try {
+            if (!settings) {
+                await load();
+            } else {
+                button.textContent = '闲鱼窗口：保存中';
+                const data = await request('PUT', {
+                    hide_window: !settings.hide_window,
+                    config_id: settings.config_id, config_revision: settings.config_revision,
+                });
+                if (current()) {
+                    settings = data;
+                    Notification.success('窗口设置已保存，对下次启动的采集任务生效。');
+                }
+            }
+        } catch (error) {
+            console.error('保存浏览器窗口设置失败:', error);
+            if (current() && error.status === 409) {
+                settings = null;
+                try {
+                    await load();
+                } catch (reloadError) {
+                    console.error('重新读取浏览器窗口设置失败:', reloadError);
+                }
+            }
+            if (current()) Notification.error(error.status === 409 ? '配置已变化，请核对当前状态后重试。'
+                : error.name === 'AbortError' ? '窗口设置请求超时，请重试。' : error.message || '窗口设置保存失败，请重试。');
+        } finally {
+            busy = false;
+            render();
+        }
+    });
+    busy = true;
+    try {
+        await load();
+    } catch (error) {
+        console.error('读取浏览器窗口设置失败:', error);
+        if (current()) Notification.error(error.name === 'AbortError' ? '读取窗口设置超时，可点击按钮重试。'
+            : `读取窗口设置失败：${error.message || '请稍后重试。'}`);
+    } finally {
+        busy = false;
+        render();
+    }
+}
+
 const NOTIFICATION_CHANNEL_META = {
     wx_app: {
         label: '企业微信应用通知',

@@ -1,11 +1,12 @@
 import os
+import asyncio
 import aiofiles
 import json
 from functools import wraps
 from typing import Optional
 from urllib.parse import quote, unquote, urlparse
 from fastapi import APIRouter, HTTPException, Depends
-from src.web.models import NotificationSettings, GenericSettings, NewPromptRequest, PromptUpdate, LoginStateUpdate, BayesUpdate
+from src.web.models import NotificationSettings, GenericSettings, BrowserSettings, NewPromptRequest, PromptUpdate, LoginStateUpdate, BayesUpdate
 from src.config import (
     get_env_value,
     get_bool_env_value,
@@ -1162,6 +1163,37 @@ async def update_notification_settings(settings: NotificationSettings, _user: di
         return {"message": "通知设置已成功更新。"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"更新通知设置时出错: {e}")
+
+
+@router.get("/api/settings/browser")
+async def get_browser_settings(user: dict = Depends(_require_notify_access)):
+    from src.browser_preferences import read_browser_settings
+    owner_id = _resolve_current_user_id(user) if STORAGE_BACKEND() == "postgres" else ""
+    try:
+        return await asyncio.to_thread(read_browser_settings, owner_id)
+    except Exception as exc:
+        logger.error("读取浏览器窗口设置失败", extra={"event": "browser_settings_read_failed"}, exc_info=exc)
+        raise HTTPException(status_code=500, detail="读取浏览器窗口设置失败。") from exc
+
+
+@router.put("/api/settings/browser")
+async def update_browser_settings(settings: BrowserSettings, user: dict = Depends(_require_notify_access)):
+    from src.browser_preferences import save_browser_settings
+    owner_id = _resolve_current_user_id(user) if STORAGE_BACKEND() == "postgres" else ""
+    if STORAGE_BACKEND() == "postgres" and (settings.config_id is None or settings.config_revision is None):
+        raise HTTPException(status_code=428, detail="缺少配置版本，请重新读取浏览器窗口设置。")
+    try:
+        result = await asyncio.to_thread(save_browser_settings, owner_id, settings.hide_window,
+                                         settings.config_id, settings.config_revision)
+        return {**result, "message": "窗口设置已保存，对下次启动的采集任务生效。"}
+    except ApiConfigRevisionConflict as exc:
+        raise HTTPException(status_code=409, detail="配置已被其他页面修改，请重新读取后重试。") from exc
+    except ValueError as exc:
+        logger.warning("浏览器窗口设置无效", extra={"event": "browser_settings_invalid"}, exc_info=exc)
+        raise HTTPException(status_code=400, detail="当前部署不支持所选窗口设置。") from exc
+    except Exception as exc:
+        logger.error("保存浏览器窗口设置失败", extra={"event": "browser_settings_save_failed"}, exc_info=exc)
+        raise HTTPException(status_code=500, detail="保存浏览器窗口设置失败。") from exc
 
 
 @router.get("/api/settings/generic")

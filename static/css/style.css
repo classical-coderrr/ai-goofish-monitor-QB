@@ -2135,6 +2135,7 @@ input:checked+.slider:before {
 }
 
 .notification-tab,
+.notification-browser-toggle,
 .settings-tab {
     flex-shrink: 0;
     padding: 8px 14px;
@@ -2148,6 +2149,7 @@ input:checked+.slider:before {
 }
 
 .notification-tab:hover,
+.notification-browser-toggle:not(:disabled):hover,
 .settings-tab:hover {
     border-color: #1890ff;
     color: #1890ff;
@@ -2162,9 +2164,23 @@ input:checked+.slider:before {
 }
 
 .notification-tab:focus-visible,
+.notification-browser-toggle:focus-visible,
 .settings-tab:focus-visible {
     outline: 2px solid #1890ff;
     outline-offset: 2px;
+}
+
+.notification-browser-toggle {
+    margin-left: auto;
+    position: sticky;
+    right: 0;
+    z-index: 1;
+    box-shadow: -8px 0 0 #fff;
+}
+
+.notification-browser-toggle:disabled {
+    cursor: default;
+    color: #999;
 }
 
 .notification-tab-panel[hidden],

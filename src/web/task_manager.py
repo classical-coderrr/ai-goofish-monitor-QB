@@ -432,6 +432,8 @@ async def start_task_process(
         operation_id = begin_operation(task_name, "采集", owner_id=owner_id)
         child_env["GOOFISH_LOG_OPERATION_ID"] = operation_id
 
+        from src.browser_preferences import apply_browser_environment
+        await asyncio.to_thread(apply_browser_environment, child_env, owner_id)
         if owner_id:
             runtime_config_path = await _build_runtime_task_config(owner_id, task_name)
             cmd.extend(["--config", runtime_config_path])

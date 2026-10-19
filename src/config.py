@@ -390,6 +390,9 @@ def PCURL_TO_MOBILE():
     return get_bool_env_value("PCURL_TO_MOBILE", True)
 
 def RUN_HEADLESS():
+    runtime_value = _get_runtime_override_value("RUN_HEADLESS")
+    if runtime_value is not None:
+        return str(runtime_value).strip().lower() in ["true", "yes", "1", "on"]
     return get_bool_env_value("RUN_HEADLESS", True)
 
 def LOGIN_IS_EDGE():

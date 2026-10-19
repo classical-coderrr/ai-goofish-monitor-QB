@@ -1,7 +1,14 @@
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, StrictBool, StrictStr
 from typing import List, Optional, Union
 from decimal import Decimal
 from src.visual_filters import VisualFilterSettings
+
+
+class BrowserSettings(BaseModel):
+    model_config = {"extra": "forbid"}
+    hide_window: StrictBool
+    config_id: Optional[StrictStr] = None
+    config_revision: Optional[int] = Field(default=None, strict=True, ge=0)
 
 
 def _normalize_filter_value(value: Optional[str]) -> Optional[str]:

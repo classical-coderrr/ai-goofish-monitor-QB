@@ -66,8 +66,8 @@ async function initializeSettingsView() {
                         <span class="slider round"></span>
                     </label>
                     <div style="flex: 1;">
-                        <div style="font-weight: 500;">爬虫以无头模式运行</div>
-                        <p class="form-hint" style="margin: 2px 0;">本地运行时遇到验证码可设为否，Docker部署必须设为是</p>
+                        <div style="font-weight: 500;">默认隐藏采集浏览器窗口</div>
+                        <p class="form-hint" style="margin: 2px 0;">未设置个人偏好的账号使用此默认值；账号偏好在通知配置顶部按钮行设置。Docker 部署保持隐藏运行。</p>
                     </div>
                 </div>
             </div>
