@@ -883,6 +883,48 @@ input:checked+.slider:before {
     box-shadow: 0 0 0 2px rgba(24, 144, 255, 0.2);
 }
 
+#edit-task-modal .form-group {
+    margin-bottom: 16px;
+}
+
+#edit-task-modal .form-group:last-child {
+    margin-bottom: 0;
+}
+
+#edit-task-modal .modal-body {
+    min-height: 0;
+}
+
+#edit-task-modal .modal-header,
+#edit-task-modal .modal-footer {
+    flex-shrink: 0;
+}
+
+#edit-task-modal .keyword-exclusion-group,
+#edit-task-modal .keyword-exclusion-fields {
+    display: grid;
+    gap: 8px;
+}
+
+#edit-task-modal .keyword-exclusion-fields[hidden] {
+    display: none;
+}
+
+#edit-task-modal .keyword-exclusion-group label,
+#edit-task-modal .keyword-exclusion-group .form-hint {
+    margin: 0;
+}
+
+#edit-task-modal .keyword-exclusion-group .switch-label-row {
+    gap: 8px;
+    margin: 0;
+}
+
+#edit-task-modal #edit-exclude-keywords {
+    min-height: 64px;
+    resize: vertical;
+}
+
 .form-group-inline {
     display: flex;
     align-items: flex-end;

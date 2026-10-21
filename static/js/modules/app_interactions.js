@@ -1,6 +1,34 @@
 // 全局交互事件委托
 var appInteractionsInitialized = false;
 
+function parseExcludeKeywords(value) {
+    const seen = new Set();
+    return String(value || '').split(/[\r\n,，]+/).map(word => word.trim()).filter(word => {
+        const key = word.normalize('NFKC').toLowerCase();
+        if (!key || seen.has(key)) return false;
+        seen.add(key);
+        return true;
+    });
+}
+
+function syncEditKeywordExclusion() {
+    const toggle = document.getElementById('edit-exclude-keywords-enabled');
+    const field = document.getElementById('edit-exclude-keywords');
+    const fields = document.getElementById('edit-exclude-keywords-fields');
+    if (!toggle || !field || !fields) return;
+    const enabled = toggle.checked;
+    fields.hidden = !enabled;
+    toggle.setAttribute('aria-expanded', String(enabled));
+    field.disabled = !enabled;
+    field.setCustomValidity(enabled && parseExcludeKeywords(field.value).length === 0
+        ? '开启排除关键词后，请填写至少一个有效关键词' : '');
+}
+
+function validateEditKeywordExclusion() {
+    syncEditKeywordExclusion();
+    return document.getElementById('edit-exclude-keywords')?.reportValidity() ?? true;
+}
+
 function validateVisualFilterFields(prefix = '') {
     const enabled = document.getElementById(prefix + 'image-prefilter-enabled');
     const field = document.getElementById(prefix + 'image-prefilter-requirement');
@@ -1279,12 +1307,15 @@ function initAppInteractions(mainContent) {
         const cancelBtn = document.getElementById('cancel-edit-task-btn');
         const saveBtn = document.getElementById('save-edit-task-btn');
         const form = document.getElementById('edit-task-form');
+        document.getElementById('edit-exclude-keywords-enabled')?.addEventListener('change', syncEditKeywordExclusion);
+        document.getElementById('edit-exclude-keywords')?.addEventListener('input', syncEditKeywordExclusion);
 
         const closeEditTaskModal = () => {
             editTaskModal.classList.remove('visible');
             setTimeout(() => {
                 editTaskModal.style.display = 'none';
                 form.reset();
+                syncEditKeywordExclusion();
             }, 300);
         };
 
@@ -1356,7 +1387,7 @@ function initAppInteractions(mainContent) {
             const btnText = saveBtn.querySelector('.btn-text');
             const spinner = saveBtn.querySelector('.spinner');
 
-            if (!validateVisualFilterFields('edit-')) return;
+            if (!validateEditKeywordExclusion() || !validateVisualFilterFields('edit-')) return;
             if (!validateTaskFiltersForm('edit-region-province', 'edit-region-city', 'edit-region-district', 'edit-new-publish-option')) {
                 return;
             }
@@ -1376,6 +1407,8 @@ function initAppInteractions(mainContent) {
                 price_sort_order: document.getElementById('edit-price-sort-order').value || 'desc',
                 max_pages: parseInt(document.getElementById('edit-max-pages').value, 10) || 3,
                 bound_account: document.getElementById('edit-bound-account').value || null,
+                exclude_keywords_enabled: document.getElementById('edit-exclude-keywords-enabled').checked,
+                exclude_keywords: parseExcludeKeywords(document.getElementById('edit-exclude-keywords').value),
                 auto_switch_on_risk: document.getElementById('edit-auto-switch-on-risk').checked,
                 cron: document.getElementById('edit-task-cron').value || null,
                 personal_only: document.getElementById('edit-personal-only').checked,
@@ -1484,6 +1517,9 @@ function initAppInteractions(mainContent) {
             document.getElementById('edit-super-shop').checked = taskData.super_shop || false;
             document.getElementById('edit-brand-new').checked = taskData.brand_new || false;
             document.getElementById('edit-image-prefilter-enabled').checked = taskData.image_prefilter_enabled === true;
+            document.getElementById('edit-exclude-keywords-enabled').checked = taskData.exclude_keywords_enabled === true;
+            document.getElementById('edit-exclude-keywords').value = (taskData.exclude_keywords || []).join('\n');
+            syncEditKeywordExclusion();
             document.getElementById('edit-image-prefilter-requirement').value = taskData.image_prefilter_requirement || '图片中清楚展示红色吊牌';
             document.getElementById('edit-ai-recommendation-enabled').checked = taskData.ai_recommendation_enabled !== false;
             document.getElementById('edit-strict-selected').checked = taskData.strict_selected || false;

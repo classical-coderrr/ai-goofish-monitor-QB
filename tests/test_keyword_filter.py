@@ -99,7 +99,12 @@ def scraper_namespace():
     tree = ast.parse((ROOT / "src/scraper.py").read_text(encoding="utf-8"))
     gate = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
                 and node.name == "_passes_product_keyword_rule")
-    namespace = {"missing_product_keywords": missing_product_keywords, "log_time": Mock()}
+    from src.keyword_exclusion import matching_excluded_keywords
+    exclusion_gate = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
+                          and node.name == "_passes_keyword_exclusion")
+    namespace = {"missing_product_keywords": missing_product_keywords, "log_time": Mock(),
+                 "matching_excluded_keywords": matching_excluded_keywords, "exclusion_settings": {}}
+    exec(compile(ast.Module(body=[exclusion_gate], type_ignores=[]), "<scraper exclusion gate>", "exec"), namespace)
     exec(compile(ast.Module(body=[gate], type_ignores=[]), "<scraper keyword gate>", "exec"), namespace)
     return tree, namespace
 

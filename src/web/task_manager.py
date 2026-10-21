@@ -32,6 +32,7 @@ from src.task import add_task, get_task, update_task
 from src.user_file_store import build_virtual_prompt_path, resolve_virtual_task_file
 from src.web.auth import get_current_user, is_multi_user_mode
 from src.web.models import Task, TaskGenerateRequestWithReference, TaskOrderUpdate, TaskUpdate
+from src.keyword_exclusion import KeywordExclusionTaskSettings
 from src.web.scheduler import reload_scheduler_jobs
 
 router = APIRouter()
@@ -92,6 +93,8 @@ def _normalize_task_dict(task: Dict[str, Any], index: int) -> Dict[str, Any]:
     normalized.setdefault("image_prefilter_enabled", False)
     normalized.setdefault("image_prefilter_requirement", "图片中清楚展示红色吊牌")
     normalized.setdefault("ai_recommendation_enabled", True)
+    normalized.setdefault("exclude_keywords_enabled", False)
+    normalized.setdefault("exclude_keywords", [])
     normalized.setdefault("bound_account", None)
     normalized.setdefault("auto_switch_on_risk", False)
     normalized["bayes_profile"] = _normalize_bayes_profile_value(normalized.get("bayes_profile"))
@@ -829,6 +832,8 @@ async def generate_task(req: TaskGenerateRequestWithReference, request: Request)
         "image_prefilter_enabled": req.image_prefilter_enabled,
         "image_prefilter_requirement": req.image_prefilter_requirement,
         "ai_recommendation_enabled": req.ai_recommendation_enabled,
+        "exclude_keywords_enabled": req.exclude_keywords_enabled,
+        "exclude_keywords": req.exclude_keywords,
         "strict_selected": bool(req.strict_selected),
         "resale": bool(req.resale),
     }
@@ -959,6 +964,11 @@ async def update_task_api(task_id: int, task_update: TaskUpdate, background_task
         if task_model.is_running or task_model.generating_ai_criteria:
             raise HTTPException(status_code=400, detail="运行中或生成中的任务禁止编辑")
         task_data = task_model.model_dump()
+
+    try:
+        KeywordExclusionTaskSettings.model_validate({**task_data, **update_data})
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="开启排除关键词后，请填写至少一个有效关键词") from exc
 
     if "description" in update_data:
         reference_file = build_virtual_prompt_path(

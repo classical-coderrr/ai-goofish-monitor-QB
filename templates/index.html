@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>咸鱼AI智能推荐机器人</title>
     <link rel="icon" type="image/png" href="/images/logo/favicon 32x32.png" sizes="32x32">
-    <link rel="stylesheet" href="/static/css/style.css?v=20261019-browser-window-2">
+    <link rel="stylesheet" href="/static/css/style.css?v=20261019-keyword-exclusion-1">
     <link rel="stylesheet" href="/static/css/dewu_comparison.css?v=20261018-auto-1">
     <link rel="stylesheet" href="/static/css/bayes_visual.css">
     <link rel="stylesheet" href="/static/css/prompt_workflow.css?v=20261008-clarification-1">
@@ -777,6 +777,22 @@
                         </select>
                         <p class="form-hint">选择执行此任务时使用的咸鱼账号</p>
                     </div>
+                    <div class="form-group keyword-exclusion-group">
+                        <div class="switch-label-row">
+                            <label for="edit-exclude-keywords-enabled" class="switch-label-text">排除关键词</label>
+                            <label class="switch">
+                                <input type="checkbox" id="edit-exclude-keywords-enabled" name="exclude_keywords_enabled"
+                                    aria-controls="edit-exclude-keywords-fields" aria-expanded="false" aria-label="开启排除关键词">
+                                <span class="slider round"></span>
+                            </label>
+                        </div>
+                        <div id="edit-exclude-keywords-fields" class="keyword-exclusion-fields" hidden>
+                            <label for="edit-exclude-keywords">不要出现的关键词</label>
+                            <textarea id="edit-exclude-keywords" name="exclude_keywords" rows="2"
+                                placeholder="例如：求购，维修&#10;配件" aria-describedby="edit-exclude-keywords-hint"></textarea>
+                            <p id="edit-exclude-keywords-hint" class="form-hint">用换行或中英文逗号分隔；标题或描述包含任意一个词即排除，不写入结果和去重历史。</p>
+                        </div>
+                    </div>
                     <div class="form-group">
                         <label>筛选条件</label>
                         <div class="tag-toggle-group">
@@ -1286,7 +1302,7 @@
     <script src="/static/js/modules/notifications_view.js?v=20261019-browser-window-2"></script>
     <script src="/static/js/modules/settings_view.js?v=20261019-browser-window-2"></script>
     <script src="/static/js/modules/bayes_visual_manager.js"></script>
-    <script src="/static/js/modules/app_interactions.js?v=20261010-manual-criteria-save-1"></script>
+    <script src="/static/js/modules/app_interactions.js?v=20261019-keyword-exclusion-1"></script>
     <script src="/static/js/modules/navigation.js?v=20261017-dewu-1"></script>
     <script src="/static/js/modules/prompt_workflow.js?v=20261008-clarification-1"></script>
     <script src="/static/js/score_modal.js"></script>
