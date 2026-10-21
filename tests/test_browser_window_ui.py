@@ -29,6 +29,7 @@ def test_browser_window_assets_share_updated_cache_version():
     selected = {urlsplit(url).path: parse_qs(urlsplit(url).query).get('v') for url in urls
                 if urlsplit(url).path in expected}
     assert set(selected) == expected
+    assert selected.pop('/static/css/style.css') == ['20261019-keyword-exclusion-1']
     assert all(version == ['20261019-browser-window-2'] for version in selected.values())
 
 

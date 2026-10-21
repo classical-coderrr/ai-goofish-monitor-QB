@@ -2,6 +2,7 @@ from pydantic import BaseModel, Field, field_validator, StrictBool, StrictStr
 from typing import List, Optional, Union
 from decimal import Decimal
 from src.visual_filters import VisualFilterSettings
+from src.keyword_exclusion import KeywordExclusionSettings, KeywordExclusionTaskSettings
 
 
 class BrowserSettings(BaseModel):
@@ -47,7 +48,7 @@ def _normalize_price_sort_order(
     return default
 
 
-class Task(VisualFilterSettings):
+class Task(KeywordExclusionTaskSettings, VisualFilterSettings):
     task_name: str
     stable_task_id: Optional[str] = None
     order: Optional[int] = None
@@ -86,7 +87,7 @@ class Task(VisualFilterSettings):
         return _normalize_filter_value(value)
 
 
-class TaskUpdate(VisualFilterSettings):
+class TaskUpdate(KeywordExclusionSettings, VisualFilterSettings):
     task_name: Optional[str] = None
     order: Optional[int] = None
     enabled: Optional[bool] = None
@@ -125,7 +126,7 @@ class TaskUpdate(VisualFilterSettings):
         return _normalize_filter_value(value)
 
 
-class TaskGenerateRequest(VisualFilterSettings):
+class TaskGenerateRequest(KeywordExclusionTaskSettings, VisualFilterSettings):
     task_name: str
     keyword: str
     description: str
@@ -155,7 +156,7 @@ class TaskGenerateRequest(VisualFilterSettings):
         return _normalize_filter_value(value)
 
 
-class TaskGenerateRequestWithReference(VisualFilterSettings):
+class TaskGenerateRequestWithReference(KeywordExclusionTaskSettings, VisualFilterSettings):
     task_name: str
     keyword: str
     description: str

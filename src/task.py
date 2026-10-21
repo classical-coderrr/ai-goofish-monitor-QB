@@ -9,9 +9,10 @@ from src.config import CONFIG_FILE
 from src.file_operator import FileOperator
 from src.storage.upstream_local import mutate_local_task_config
 from src.visual_filters import VisualFilterSettings
+from src.keyword_exclusion import KeywordExclusionSettings, KeywordExclusionTaskSettings
 
 
-class Task(VisualFilterSettings):
+class Task(KeywordExclusionTaskSettings, VisualFilterSettings):
     task_name: str
     stable_task_id: Optional[str] = None
     order: Optional[int] = None
@@ -42,7 +43,7 @@ class Task(VisualFilterSettings):
     resale: Optional[bool] = False
 
 
-class TaskUpdate(VisualFilterSettings):
+class TaskUpdate(KeywordExclusionSettings, VisualFilterSettings):
     task_name: Optional[str] = None
     order: Optional[int] = None
     enabled: Optional[bool] = None

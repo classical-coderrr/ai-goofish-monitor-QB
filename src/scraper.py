@@ -44,6 +44,7 @@ from src.parsers import (
 )
 from src.publish_time_filter import PUBLISH_AGE_LIMITS_DAYS, filter_items_by_publish_age
 from src.keyword_filter import missing_product_keywords
+from src.keyword_exclusion import KeywordExclusionTaskSettings, matching_excluded_keywords
 from src.price_filter import price_rejection_reason
 from src.detail_requests import load_detail_response
 from src.search_diagnostics import SearchDiagnostics
@@ -80,6 +81,17 @@ def _passes_product_keyword_rule(keyword, item, item_do, task_name=None):
     if missing:
         log_time(
             f"关键词校验未通过，跳过商品 #{item.get('商品ID', '未知')}：缺少关键词 {'、'.join(missing)}。",
+            task_name=task_name,
+        )
+        return False
+    return True
+
+
+def _passes_keyword_exclusion(settings, item, item_do=None, task_name=None):
+    matched = matching_excluded_keywords(settings, item, item_do)
+    if matched:
+        log_time(
+            f"排除关键词命中，跳过商品 #{item.get('商品ID', '未知')}：标题或描述包含 {'、'.join(matched)}。",
             task_name=task_name,
         )
         return False
@@ -1183,6 +1195,11 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
     owner_id = (os.getenv("GOOFISH_OWNER_ID") or "").strip() or None
     keyword = task_config['keyword']
     task_name = task_config.get('task_name', keyword)
+    try:
+        exclusion_settings = KeywordExclusionTaskSettings.model_validate(task_config).model_dump()
+    except ValueError as exc:
+        log_time(f"排除关键词配置无效，停止任务: {exc}", task_name=task_name, level="error")
+        return 0, 0, "INVALID_KEYWORD_EXCLUSION"
     max_pages = task_config.get('max_pages', 1)
     personal_only = task_config.get('personal_only', False)
     min_price = _normalize_price_bound_value(task_config.get('min_price'))
@@ -2853,6 +2870,8 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                             item_do = await safe_get(detail, "data", "itemDO", default={})
                             if not _passes_product_keyword_rule(keyword, item, item_do, task_name):
                                 raise PrefilterItemRejected()
+                            if not _passes_keyword_exclusion(exclusion_settings, item, item_do, task_name):
+                                raise PrefilterItemRejected()
                             image_infos = item_do.get("imageInfos") or []
                             item["商品图片列表"] = [image["url"] for image in image_infos
                                                        if isinstance(image, dict) and isinstance(image.get("url"), str)]
@@ -3053,6 +3072,13 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                             # 解析商品详情数据并更新 item_data
                             item_do = await safe_get(detail_json, 'data', 'itemDO', default={})
                             if not _passes_product_keyword_rule(keyword, item_data, item_do, task_name):
+                                if current_account_name and state_file_path:
+                                    cookie_fingerprint = await refresh_account_cookies(
+                                        context, state_file_path, cookie_fingerprint, current_account_name, task_name,
+                                    )
+                                await random_sleep(15, 30)
+                                continue
+                            if not _passes_keyword_exclusion(exclusion_settings, item_data, item_do, task_name):
                                 if current_account_name and state_file_path:
                                     cookie_fingerprint = await refresh_account_cookies(
                                         context, state_file_path, cookie_fingerprint, current_account_name, task_name,
