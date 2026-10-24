@@ -84,6 +84,18 @@ class PortableAiManualTestTests(unittest.IsolatedAsyncioTestCase):
                 config[key] = overrides[source]
         return config
 
+    async def test_codex_draft_model_and_speed_reach_manual_test(self):
+        self.config.update({"ai_provider": "codex", "codex_model_name": "gpt-6-luna", "codex_service_tier": "default"})
+        with mock.patch("src.codex_provider.CodexProvider") as provider:
+            provider.return_value.test_connection = mock.AsyncMock(return_value={
+                "success": True, "message": "测试成功", "latency_ms": 1,
+            })
+            result = await ai_health._perform_portable_ai_manual_test(self.user, {
+                "CODEX_MODEL_NAME": "gpt-6.1-sol", "CODEX_SERVICE_TIER": "fast",
+            })
+        self.assertEqual(result["status"], "success")
+        provider.assert_called_once_with(model_name="gpt-6.1-sol", service_tier="fast")
+
     async def test_confirmed_test_is_single_fixed_request_and_does_not_touch_health_cache(self):
         with mock.patch.object(ai_manager.src.config, "PORTABLE_MODE", True), mock.patch.object(
             ai_health, "_current_postgres_ai_config", return_value={},

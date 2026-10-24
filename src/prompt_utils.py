@@ -152,7 +152,8 @@ def _resolve_criteria_ai_runtime(
             from src.codex_provider import CodexProvider
 
             return None, str(extra_config.get("CODEX_MODEL_NAME") or "").strip(), None, CodexProvider(
-                model_name=str(extra_config.get("CODEX_MODEL_NAME") or "").strip()
+                model_name=str(extra_config.get("CODEX_MODEL_NAME") or "").strip(),
+                service_tier=str(extra_config.get("CODEX_SERVICE_TIER") or "").strip(),
             )
         if ai_provider != "openai_compatible":
             raise RuntimeError("当前用户 AI 供应方式无效，请重新保存 AI 配置。")

@@ -327,11 +327,13 @@ def resolve_model_config(owner_id: str) -> dict:
             selected_extra = config.get("extra_config") if isinstance(config.get("extra_config"), dict) else {}
             return {"provider": provider, "model": str(config.get("model") or ""),
                     "base_url": str(config.get("api_base_url") or ""), "api_key": str(config.get("api_key") or ""),
+                    "service_tier": str(selected_extra.get("CODEX_SERVICE_TIER") or extra.get("CODEX_SERVICE_TIER") or ""),
                     "proxy_url": str(selected_extra.get("PROXY_URL") or extra.get("PROXY_URL") or ""),
                     "proxy_enabled": str(selected_extra.get("PROXY_AI_ENABLED", extra.get("PROXY_AI_ENABLED", False))).lower() == "true"}
         provider = str(extra.get("AI_PROVIDER") or "openai_compatible")
         return {"provider": provider, "model": str(extra.get("CODEX_MODEL_NAME") or "") if provider == "codex" else str(default.get("model") or ""),
                 "base_url": str(default.get("api_base_url") or ""), "api_key": str(default.get("api_key") or ""),
+                "service_tier": str(extra.get("CODEX_SERVICE_TIER") or ""),
                 "proxy_url": str(extra.get("PROXY_URL") or ""),
                 "proxy_enabled": str(extra.get("PROXY_AI_ENABLED", False)).lower() == "true"}
 
@@ -341,11 +343,13 @@ def resolve_model_config(owner_id: str) -> dict:
                 "model": str(get_env_value("ARTICLE_RECOGNITION_MODEL", "")),
                 "base_url": str(get_env_value("ARTICLE_RECOGNITION_BASE_URL", "")),
                 "api_key": str(get_env_value("ARTICLE_RECOGNITION_API_KEY", "")),
+                "service_tier": str(get_env_value("CODEX_SERVICE_TIER", "") or ""),
                 "proxy_url": str(get_env_value("PROXY_URL", "")),
                 "proxy_enabled": str(get_env_value("PROXY_AI_ENABLED", "false")).lower() == "true"}
     provider = str(get_env_value("AI_PROVIDER", "openai_compatible"))
     return {"provider": provider, "model": str(get_env_value("CODEX_MODEL_NAME", "")) if provider == "codex" else str(MODEL_NAME() or ""),
             "base_url": str(BASE_URL() or ""), "api_key": str(API_KEY() or ""),
+            "service_tier": str(get_env_value("CODEX_SERVICE_TIER", "") or ""),
             "proxy_url": str(get_env_value("PROXY_URL", "")),
             "proxy_enabled": str(get_env_value("PROXY_AI_ENABLED", "false")).lower() == "true"}
 
@@ -700,7 +704,8 @@ async def recognize(job: dict) -> dict:
         with tempfile.TemporaryDirectory(prefix="item-", dir=temp_root) as temporary:
             resolver = ImageResolver(max_images=MAX_IMAGES, max_bytes=8 * 1024 * 1024, timeout_seconds=8)
             if provider == "codex":
-                codex = CodexProvider(model_name=config["model"])
+                tier_options = {"service_tier": config["service_tier"]} if "service_tier" in config else {}
+                codex = CodexProvider(model_name=config["model"], **tier_options)
                 try:
                     codex.check_available()
                 except CodexProviderError as exc:

@@ -143,6 +143,27 @@ class PortableAiConfigRevisionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.storage.config["extra_config"]["ADVANCED_RETRY_COUNT"], 5)
         self.assertEqual(self.storage.config["api_key"], "secret-value")
 
+    async def test_codex_model_and_speed_roundtrip_in_user_config(self):
+        await settings_manager.update_ai_settings({
+            "config_revision": 7, "config_id": "config-a",
+            "AI_PROVIDER": "codex", "CODEX_MODEL_NAME": "gpt-6.1-sol",
+            "CODEX_SERVICE_TIER": "fast",
+        }, user=self.user)
+        result = await settings_manager.get_ai_settings(user=self.user)
+        self.assertEqual(result["CODEX_MODEL_NAME"], "gpt-6.1-sol")
+        self.assertEqual(result["CODEX_SERVICE_TIER"], "fast")
+        self.assertEqual(self.storage.config["extra_config"]["ADVANCED_RETRY_COUNT"], 5)
+        self.assertEqual(self.storage.update_calls[0][0], "user-1")
+
+    async def test_codex_speed_rejects_unknown_tier_before_storage(self):
+        with self.assertRaises(HTTPException) as raised:
+            await settings_manager.update_ai_settings({
+                "config_revision": 7, "config_id": "config-a",
+                "AI_PROVIDER": "codex", "CODEX_SERVICE_TIER": "ultrafast",
+            }, user=self.user)
+        self.assertEqual(raised.exception.status_code, 400)
+        self.assertEqual(self.storage.update_calls, [])
+
     async def test_stale_revision_returns_conflict_and_does_not_write(self):
         with self.assertRaises(HTTPException) as raised:
             await settings_manager.update_ai_settings({
