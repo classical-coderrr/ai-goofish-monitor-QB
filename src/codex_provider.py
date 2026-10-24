@@ -239,14 +239,24 @@ class CodexImageProcessor:
         return PreparedCodexImages(temporary_directory, local_paths, 0, len(image_paths))
 
 class CodexProvider:
-    def __init__(self, *, model_name: Optional[str] = None):
+    def __init__(self, *, model_name: Optional[str] = None, service_tier: Optional[str] = None):
         self.command = os.getenv("CODEX_CLI_COMMAND", "codex").strip() or "codex"
-        configured_model = model_name
-        if configured_model is None:
-            configured_model = os.getenv("GOOFISH_CODEX_MODEL_NAME")
-        if configured_model is None or not str(configured_model).strip():
+        if model_name is not None:
+            configured_model = model_name
+        elif "GOOFISH_CODEX_MODEL_NAME" in os.environ:
+            configured_model = os.environ["GOOFISH_CODEX_MODEL_NAME"]
+        else:
             configured_model = os.getenv("CODEX_MODEL_NAME", "")
         self.model_name = str(configured_model or "").strip()
+        if service_tier is not None:
+            configured_tier = service_tier
+        elif "GOOFISH_CODEX_SERVICE_TIER" in os.environ:
+            configured_tier = os.environ["GOOFISH_CODEX_SERVICE_TIER"]
+        else:
+            configured_tier = os.getenv("CODEX_SERVICE_TIER", "")
+        self.service_tier = str(configured_tier or "").strip()
+        if self.service_tier not in {"", "default", "fast"}:
+            raise ValueError("CODEX_SERVICE_TIER 仅支持空值、default 或 fast。")
         self.timeout_seconds = _bounded_int_setting("CODEX_TIMEOUT_SECONDS", 180, 1, 1800)
         self.image_processor = CodexImageProcessor()
         self.max_images = self.image_processor.max_images
@@ -379,6 +389,10 @@ class CodexProvider:
         ]
         if self.model_name:
             command_args.extend(["--model", self.model_name])
+        if self.service_tier:
+            command_args.extend(["--config", f'service_tier="{self.service_tier}"'])
+            if self.service_tier == "fast":
+                command_args.extend(["--config", "features.fast_mode=true"])
         for image_path in prepared_images.local_paths:
             command_args.extend(["--image", image_path])
         if selected_schema is not None:

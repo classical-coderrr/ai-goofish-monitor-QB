@@ -100,7 +100,10 @@ async def test_ai_settings(settings: dict, user: dict = Depends(_require_ai_acce
             or any(ord(character) < 32 for character in model_name)
         ):
             raise HTTPException(status_code=400, detail="CODEX_MODEL_NAME 必须是 200 字符以内的文本。")
-        result = await CodexProvider(model_name=str(model_name or "").strip()).test_connection()
+        service_tier = options.get("CODEX_SERVICE_TIER", "")
+        if not isinstance(service_tier, str) or service_tier not in {"", "default", "fast"}:
+            raise HTTPException(status_code=400, detail="CODEX_SERVICE_TIER 仅支持空值、default 或 fast。")
+        result = await CodexProvider(model_name=str(model_name or "").strip(), service_tier=service_tier).test_connection()
         return {
             "success": result.get("success") is True,
             "message": result.get("message") or "Codex CLI 连接测试失败。",

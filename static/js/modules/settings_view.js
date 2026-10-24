@@ -493,6 +493,8 @@ async function initializeSettingsView() {
         if (apiKeyInput) apiKeyInput.required = !useCodex && !Boolean(aiSettings?.OPENAI_API_KEY_SET);
         if (baseUrlInput) baseUrlInput.required = !useCodex;
         if (modelInput) modelInput.required = !useCodex;
+        const customModelInput = aiForm.querySelector('#codex-custom-model-name');
+        if (customModelInput) customModelInput.required = useCodex && aiForm.querySelector('#codex-model-preset')?.value === 'custom';
     };
     const providerSelect = aiForm?.querySelector('#ai-provider');
     if (providerSelect) {
@@ -506,20 +508,18 @@ async function initializeSettingsView() {
     const syncCodexModelSelection = () => {
         if (!codexModelPreset || !codexModelInput) return;
         if (codexCustomModelGroup) codexCustomModelGroup.hidden = codexModelPreset.value !== 'custom';
-        if (codexModelPreset.value === 'gpt-6-luna') {
-            codexModelInput.value = 'gpt-6-luna';
-        } else if (codexModelPreset.value === 'custom') {
+        if (codexCustomModelInput) codexCustomModelInput.required = providerSelect?.value === 'codex' && codexModelPreset.value === 'custom';
+        if (codexModelPreset.value === 'custom') {
             codexModelInput.value = codexCustomModelInput?.value.trim() || '';
         } else {
-            codexModelInput.value = '';
+            codexModelInput.value = codexModelPreset.value;
         }
     };
     const applyCodexModelName = (modelName) => {
         if (!codexModelPreset || !codexModelInput) return;
         const normalizedModelName = String(modelName || '').trim();
-        codexModelPreset.value = normalizedModelName === 'gpt-6-luna'
-            ? 'gpt-6-luna'
-            : (normalizedModelName ? 'custom' : '');
+        codexModelPreset.value = Array.from(codexModelPreset.options).some((option) => option.value === normalizedModelName)
+            ? normalizedModelName : (normalizedModelName ? 'custom' : '');
         if (codexCustomModelInput) {
             codexCustomModelInput.value = codexModelPreset.value === 'custom' ? normalizedModelName : '';
         }
@@ -538,6 +538,7 @@ async function initializeSettingsView() {
         };
         setValue('#ai-provider', aiSettings.AI_PROVIDER || 'openai_compatible');
         applyCodexModelName(aiSettings.CODEX_MODEL_NAME || '');
+        setValue('#codex-service-tier', aiSettings.CODEX_SERVICE_TIER || '');
         setValue('#openai-base-url', aiSettings.OPENAI_BASE_URL || '');
         setValue('#openai-model-name', aiSettings.OPENAI_MODEL_NAME || '');
         setValue('#ai-max-tokens-param-name', aiSettings.AI_MAX_TOKENS_PARAM_NAME || '');
@@ -730,6 +731,7 @@ async function initializeSettingsView() {
                 ['OPENAI_API_KEY', 'OPENAI_BASE_URL', 'OPENAI_MODEL_NAME', 'AI_MAX_TOKENS_PARAM_NAME', 'AI_MAX_TOKENS_LIMIT', 'AI_PARAMETER_FALLBACK_ENABLED', 'AI_REASONING_FALLBACK_ENABLED'].forEach((key) => delete settings[key]);
             } else {
                 delete settings.CODEX_MODEL_NAME;
+                delete settings.CODEX_SERVICE_TIER;
                 settings.AI_PARAMETER_FALLBACK_ENABLED = formData.get('AI_PARAMETER_FALLBACK_ENABLED') === 'on';
                 settings.AI_REASONING_FALLBACK_ENABLED = formData.get('AI_REASONING_FALLBACK_ENABLED') === 'on';
             }
@@ -803,6 +805,7 @@ async function initializeSettingsView() {
                     ['OPENAI_API_KEY', 'OPENAI_BASE_URL', 'OPENAI_MODEL_NAME', 'AI_MAX_TOKENS_PARAM_NAME', 'AI_MAX_TOKENS_LIMIT'].forEach((key) => delete settings[key]);
                 } else {
                     delete settings.CODEX_MODEL_NAME;
+                    delete settings.CODEX_SERVICE_TIER;
                 }
 
                 // 测试时仅在填写时传递tokens上限，避免空值被强制兜底
@@ -828,8 +831,11 @@ async function initializeSettingsView() {
                     const model = selectedProvider === 'codex'
                         ? (String(settings.CODEX_MODEL_NAME || '').trim() || 'Codex CLI 默认模型')
                         : (String(settings.OPENAI_MODEL_NAME || '').trim() || '未填写模型名称');
+                    const speed = selectedProvider === 'codex'
+                        ? ({ fast: '快速（Fast，可能消耗更多额度）', default: '标准' }[settings.CODEX_SERVICE_TIER] || '跟随 CLI 默认')
+                        : '';
                     const confirmed = window.confirm(
-                        `即将向以下 AI 服务发送一次真实测试请求：\n目标：${target}\n模型：${model}\n\n请求可能消耗 API 或 Codex 额度。测试使用当前表单草稿，不会自动保存配置，也不会自动重试。确认继续吗？`
+                        `即将向以下 AI 服务发送一次真实测试请求：\n目标：${target}\n模型：${model}${speed ? `\n速度：${speed}` : ''}\n\n请求可能消耗 API 或 Codex 额度。测试使用当前表单草稿，不会自动保存配置，也不会自动重试。确认继续吗？`
                     );
                     if (!confirmed) return;
 

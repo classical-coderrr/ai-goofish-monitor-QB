@@ -755,8 +755,19 @@ function renderAISettings(settings) {
     const apiKeyPlaceholder = hasApiKey ? '已设置，留空不修改' : '例如: sk-...';
     const apiKeyHint = hasApiKey ? '已保存API Key，出于安全原因不会回显明文；留空保存将保持不变。' : '你的AI模型服务商提供的API Key';
     const codexModelName = String(settings.CODEX_MODEL_NAME || '').trim();
-    const codexModelPreset = codexModelName === 'gpt-6-luna' ? 'gpt-6-luna' : (codexModelName ? 'custom' : '');
+    const codexModels = [
+        ['gpt-6-astra', 'GPT-6 Astra'],
+        ['gpt-6.1-sol', 'GPT-6.1 Sol'],
+        ['gpt-6-sol', 'GPT-6 Sol'],
+        ['gpt-6-luna', 'GPT-6 Luna'],
+        ['gpt-5.6-sol', 'GPT-5.6 Sol'],
+        ['gpt-5.6-terra', 'GPT-5.6 Terra'],
+        ['gpt-5.6-luna', 'GPT-5.6 Luna'],
+    ];
+    const codexModelPreset = codexModels.some(([id]) => id === codexModelName)
+        ? codexModelName : (codexModelName ? 'custom' : '');
     const codexCustomModelName = codexModelPreset === 'custom' ? codexModelName : '';
+    const codexServiceTier = String(settings.CODEX_SERVICE_TIER || '');
 
     return `
             <form id="ai-settings-form">
@@ -773,7 +784,7 @@ function renderAISettings(settings) {
                     <label for="codex-model-preset">Codex 模型（可选）</label>
                     <select id="codex-model-preset">
                         <option value="" ${codexModelPreset === '' ? 'selected' : ''}>使用 Codex CLI 默认模型</option>
-                        <option value="gpt-6-luna" ${codexModelPreset === 'gpt-6-luna' ? 'selected' : ''}>GPT-6 Luna</option>
+                        ${codexModels.map(([id, label]) => `<option value="${id}" ${codexModelPreset === id ? 'selected' : ''}>${label}</option>`).join('')}
                         <option value="custom" ${codexModelPreset === 'custom' ? 'selected' : ''}>自定义模型 ID</option>
                     </select>
                     <div id="codex-custom-model-group" ${codexModelPreset === 'custom' ? '' : 'hidden'}>
@@ -781,7 +792,17 @@ function renderAISettings(settings) {
                         <input type="text" id="codex-custom-model-name" value="${escapeHtml(codexCustomModelName)}" maxlength="200" placeholder="例如：gpt-6-sol">
                     </div>
                     <input type="hidden" id="codex-model-name" name="CODEX_MODEL_NAME" value="${escapeHtml(codexModelName)}">
-                    <p class="form-hint">GPT-6 Luna 对应模型 ID：gpt-6-luna。选择默认模型时使用 Codex CLI 当前默认值；自定义项可填写其他模型 ID。CLI 程序路径在服务端 CODEX_CLI_COMMAND 配置。</p>
+                    <p class="form-hint">可用模型取决于服务端 Codex CLI 版本、登录账号与工作区权限。列表中没有的模型可填写 ID；选择默认模型时不指定模型 ID。CLI 程序路径在服务端 CODEX_CLI_COMMAND 配置。</p>
+                </div>
+
+                <div class="form-group" data-ai-provider-codex-only ${settings.AI_PROVIDER === 'codex' ? '' : 'hidden'}>
+                    <label for="codex-service-tier">Codex 速度</label>
+                    <select id="codex-service-tier" name="CODEX_SERVICE_TIER">
+                        <option value="" ${codexServiceTier === '' ? 'selected' : ''}>跟随 CLI 默认</option>
+                        <option value="default" ${codexServiceTier === 'default' ? 'selected' : ''}>标准</option>
+                        <option value="fast" ${codexServiceTier === 'fast' ? 'selected' : ''}>快速（Fast）</option>
+                    </select>
+                    <p class="form-hint">快速档位会请求更快的服务，可能消耗更多额度；实际是否生效取决于账号、模型和 CLI。此项与推理强度不同。</p>
                 </div>
 
                 <div class="form-group" data-ai-provider-api-only ${settings.AI_PROVIDER === 'codex' ? 'hidden' : ''}>

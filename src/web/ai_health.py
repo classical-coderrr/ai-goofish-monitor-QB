@@ -163,6 +163,11 @@ def _resolve_effective_ai_config(
             if "CODEX_MODEL_NAME" in payload
             else extra_config.get("CODEX_MODEL_NAME") or ""
         ).strip()
+        codex_service_tier = str(
+            payload.get("CODEX_SERVICE_TIER")
+            if "CODEX_SERVICE_TIER" in payload
+            else extra_config.get("CODEX_SERVICE_TIER") or ""
+        ).strip()
         api_key = str(payload.get("OPENAI_API_KEY") or user_api_config.get("api_key") or "").strip()
         base_url = str(payload.get("OPENAI_BASE_URL") or user_api_config.get("api_base_url") or "").strip()
         model_name = str(payload.get("OPENAI_MODEL_NAME") or user_api_config.get("model") or "").strip()
@@ -192,6 +197,7 @@ def _resolve_effective_ai_config(
             "owner_id": user_id,
             "ai_provider": ai_provider,
             "codex_model_name": codex_model_name,
+            "codex_service_tier": codex_service_tier,
             "config_id": str(user_api_config.get("id") or ""),
             "config_revision": _resolve_nonnegative_int(user_api_config.get("config_revision"), 0),
             "api_key": api_key,
@@ -218,6 +224,11 @@ def _resolve_effective_ai_config(
         if "CODEX_MODEL_NAME" in payload
         else src.config.get_env_value("CODEX_MODEL_NAME", "") or ""
     ).strip()
+    codex_service_tier = str(
+        payload.get("CODEX_SERVICE_TIER")
+        if "CODEX_SERVICE_TIER" in payload
+        else src.config.get_env_value("CODEX_SERVICE_TIER", "") or ""
+    ).strip()
 
     proxy_url = payload.get("PROXY_URL")
     if proxy_url in (None, ""):
@@ -241,6 +252,7 @@ def _resolve_effective_ai_config(
         "owner_id": "",
         "ai_provider": ai_provider,
         "codex_model_name": codex_model_name,
+        "codex_service_tier": codex_service_tier,
         "api_key": api_key,
         "api_key_set": bool(api_key),
         "base_url": base_url,
@@ -1138,7 +1150,10 @@ async def _perform_portable_ai_manual_test(
         from src.codex_provider import CodexProvider
 
         selected_model = overrides.get("CODEX_MODEL_NAME") if "CODEX_MODEL_NAME" in overrides else config.get("codex_model_name")
-        test_result = await CodexProvider(model_name=str(selected_model or "")).test_connection()
+        selected_tier = overrides.get("CODEX_SERVICE_TIER") if "CODEX_SERVICE_TIER" in overrides else config.get("codex_service_tier")
+        if not isinstance(selected_tier, str) or selected_tier not in {"", "default", "fast"}:
+            return _manual_test_result("error", "CODEX_SERVICE_TIER 仅支持空值、default 或 fast。")
+        test_result = await CodexProvider(model_name=str(selected_model or ""), service_tier=selected_tier).test_connection()
         return _manual_test_result(
             "success" if test_result.get("success") is True else "error",
             str(test_result.get("message") or "Codex CLI 连接测试失败。"),

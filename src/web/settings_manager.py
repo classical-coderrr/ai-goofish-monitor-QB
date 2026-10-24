@@ -317,6 +317,7 @@ def _build_ai_settings_from_user_api_config(user_api_config: dict) -> dict:
     return {
         "AI_PROVIDER": provider,
         "CODEX_MODEL_NAME": str(extra_config.get("CODEX_MODEL_NAME") or "").strip(),
+        "CODEX_SERVICE_TIER": str(extra_config.get("CODEX_SERVICE_TIER") or "").strip(),
         "OPENAI_API_KEY": "",
         "OPENAI_API_KEY_SET": bool(str(config_data.get("api_key") or "").strip()),
         "OPENAI_BASE_URL": str(config_data.get("api_base_url") or "").strip(),
@@ -1284,6 +1285,7 @@ async def get_ai_settings(user: dict = Depends(_require_ai_or_tasks_access)):
     ai_keys = [
         "AI_PROVIDER",
         "CODEX_MODEL_NAME",
+        "CODEX_SERVICE_TIER",
         "OPENAI_API_KEY",
         "OPENAI_BASE_URL",
         "OPENAI_MODEL_NAME",
@@ -1331,6 +1333,9 @@ async def update_ai_settings(settings: dict, user: dict = Depends(_require_ai_ac
             ):
                 raise HTTPException(status_code=400, detail="CODEX_MODEL_NAME 必须是 200 字符以内的文本。")
             settings["CODEX_MODEL_NAME"] = model_name.strip()
+        if "CODEX_SERVICE_TIER" in settings:
+            if not isinstance(settings["CODEX_SERVICE_TIER"], str) or settings["CODEX_SERVICE_TIER"] not in {"", "default", "fast"}:
+                raise HTTPException(status_code=400, detail="CODEX_SERVICE_TIER 仅支持空值、default 或 fast。")
         if "AI_PARAMETER_FALLBACK_ENABLED" in settings and not isinstance(settings["AI_PARAMETER_FALLBACK_ENABLED"], bool):
             raise HTTPException(status_code=400, detail="AI_PARAMETER_FALLBACK_ENABLED 必须是布尔值。")
         if "AI_REASONING_FALLBACK_ENABLED" in settings and not isinstance(settings["AI_REASONING_FALLBACK_ENABLED"], bool):
@@ -1362,7 +1367,7 @@ async def update_ai_settings(settings: dict, user: dict = Depends(_require_ai_ac
                     if model_value != str(existing.get("model") or "").strip():
                         field_updates["model"] = model_value
                 existing_extra = existing.get("extra_config") if isinstance(existing.get("extra_config"), dict) else {}
-                for key in ("AI_PROVIDER", "CODEX_MODEL_NAME", "PROXY_URL", "AI_MAX_TOKENS_PARAM_NAME", "AI_MAX_TOKENS_LIMIT", "AI_PARAMETER_FALLBACK_ENABLED", "AI_REASONING_FALLBACK_ENABLED"):
+                for key in ("AI_PROVIDER", "CODEX_MODEL_NAME", "CODEX_SERVICE_TIER", "PROXY_URL", "AI_MAX_TOKENS_PARAM_NAME", "AI_MAX_TOKENS_LIMIT", "AI_PARAMETER_FALLBACK_ENABLED", "AI_REASONING_FALLBACK_ENABLED"):
                     if key not in settings:
                         continue
                     value = settings.get(key)
@@ -1419,7 +1424,7 @@ async def update_ai_settings(settings: dict, user: dict = Depends(_require_ai_ac
             existing_extra_config = existing.get("extra_config") if isinstance(existing.get("extra_config"), dict) else {}
             merged_extra_config = dict(existing_extra_config)
 
-            for key in ["AI_PROVIDER", "CODEX_MODEL_NAME", "PROXY_URL", "AI_MAX_TOKENS_PARAM_NAME", "AI_MAX_TOKENS_LIMIT", "AI_PARAMETER_FALLBACK_ENABLED", "AI_REASONING_FALLBACK_ENABLED"]:
+            for key in ["AI_PROVIDER", "CODEX_MODEL_NAME", "CODEX_SERVICE_TIER", "PROXY_URL", "AI_MAX_TOKENS_PARAM_NAME", "AI_MAX_TOKENS_LIMIT", "AI_PARAMETER_FALLBACK_ENABLED", "AI_REASONING_FALLBACK_ENABLED"]:
                 if key in settings and settings.get(key) not in (None, ""):
                     if key == "AI_MAX_TOKENS_LIMIT":
                         try:
@@ -1478,6 +1483,7 @@ async def update_ai_settings(settings: dict, user: dict = Depends(_require_ai_ac
         ai_keys = [
             "AI_PROVIDER",
             "CODEX_MODEL_NAME",
+            "CODEX_SERVICE_TIER",
             "OPENAI_API_KEY",
             "OPENAI_BASE_URL",
             "OPENAI_MODEL_NAME",
@@ -1657,6 +1663,7 @@ def _migrate_env_ai_proxy_settings_to_user(user_id: str) -> dict:
     ai_provider = str(get_env_value("AI_PROVIDER", "openai_compatible") or "openai_compatible").strip().lower()
     migrated_extra_config["AI_PROVIDER"] = ai_provider if ai_provider in _AI_PROVIDERS else "openai_compatible"
     migrated_extra_config["CODEX_MODEL_NAME"] = str(get_env_value("CODEX_MODEL_NAME", "") or "").strip()
+    migrated_extra_config["CODEX_SERVICE_TIER"] = str(get_env_value("CODEX_SERVICE_TIER", "") or "").strip()
     migrated_extra_config["AI_PARAMETER_FALLBACK_ENABLED"] = get_bool_env_value(
         "AI_PARAMETER_FALLBACK_ENABLED", False
     )

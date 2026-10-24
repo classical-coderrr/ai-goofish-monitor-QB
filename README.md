@@ -436,11 +436,11 @@ docker pull ghcr.io/banbanzhige/ai-goofish-monitor-qb:latest
 
 #### 本地 Codex CLI（可选）
 
-在运行 Python 服务的环境安装并登录 [Codex CLI](https://developers.openai.com/codex/cli/)，然后在此页将 AI 调用方式选为“本机 Codex CLI”。`CODEX_CLI_COMMAND` 可指定服务端 CLI 路径；模型可在网页按用户选择，留空时使用服务端 `CODEX_MODEL_NAME` 或 CLI 默认模型。网页上的“测试连接”会发送一次真实请求，可能消耗 Codex 额度。Docker 部署时，Codex CLI 必须能从服务容器内启动。
+在运行 Python 服务的环境安装并登录 [Codex CLI](https://developers.openai.com/codex/cli/)，然后在此页将 AI 调用方式选为“本机 Codex CLI”。`CODEX_CLI_COMMAND` 可指定服务端 CLI 路径；模型可在网页从多个候选中选择，也可填写自定义模型 ID。未指定模型时，单用户模式使用服务端 `CODEX_MODEL_NAME` 或 CLI 默认模型，多用户模式使用 CLI 默认模型。速度可选“跟随 CLI 默认”“标准”或“快速（Fast）”；快速档位可能消耗更多额度，是否生效取决于账号、模型和 CLI。多用户模式按用户保存模型和速度；单用户模式也可通过 `.env` 中的 `CODEX_MODEL_NAME`、`CODEX_SERVICE_TIER` 设置默认值。网页上的“测试连接”会发送一次真实请求，可能消耗 Codex 额度。Docker 部署时，Codex CLI 必须能从服务容器内启动。
 
 商品分析和分析标准生成会直接启动一次 `codex exec`，商品图片先下载到临时目录再作为本地图片附件传入。CLI 使用只读沙箱，并关闭本地 shell 工具、联网搜索、集成工具和多 Agent；临时图片在分析结束后清理。默认最多 5 张、每张最多 10 MiB。图片下载只允许 `alicdn.com`、`tbcdn.cn`、`taobao.com` 及其子域名，下载失败的图片会跳过。Codex CLI 调用失败时不会自动切回 API 服务商。
 
-PostgreSQL 模式把调用方式和模型选择按用户保存；多个用户共用运行 Python 服务的本机 Codex CLI 登录身份。非 PostgreSQL 模式可在网页全局切换，或通过 `.env` 中的 `AI_PROVIDER` 设置默认值。
+PostgreSQL 模式把调用方式、模型和速度选择按用户保存；多个用户共用运行 Python 服务的本机 Codex CLI 登录身份。非 PostgreSQL 模式可在网页全局切换，或通过 `.env` 中的 `AI_PROVIDER` 设置默认值。
 
 ---
 

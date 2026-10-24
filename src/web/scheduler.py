@@ -90,6 +90,7 @@ def _apply_owner_ai_env_overrides(child_env: Dict[str, str], owner_id: Optional[
             "AI_REASONING_FALLBACK_ENABLED",
             "GOOFISH_AI_PROVIDER",
             "GOOFISH_CODEX_MODEL_NAME",
+            "GOOFISH_CODEX_SERVICE_TIER",
             "GOOFISH_OPENAI_API_KEY",
             "GOOFISH_OPENAI_BASE_URL",
             "GOOFISH_OPENAI_MODEL_NAME",
@@ -98,8 +99,8 @@ def _apply_owner_ai_env_overrides(child_env: Dict[str, str], owner_id: Optional[
 
         child_env["GOOFISH_AI_PROVIDER"] = ai_provider
         codex_model_name = str(extra_config.get("CODEX_MODEL_NAME") or "").strip()
-        if codex_model_name:
-            child_env["GOOFISH_CODEX_MODEL_NAME"] = codex_model_name
+        child_env["GOOFISH_CODEX_MODEL_NAME"] = codex_model_name
+        child_env["GOOFISH_CODEX_SERVICE_TIER"] = str(extra_config.get("CODEX_SERVICE_TIER") or "").strip()
 
         if ai_provider == "codex":
             logger.info(
