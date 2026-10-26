@@ -137,7 +137,8 @@ async def recognize_product_images(item, config, *, owner_id=None):
                 logger.warning("未能关闭图片预筛临时连接", extra={"event": "image_prefilter_transport_cleanup_failed"})
 
 
-async def prefilter_page(items, *, collect, recognize, is_duplicate, reject, progress, limit=0):
+async def prefilter_page(items, *, collect, recognize, is_duplicate, reject, progress, limit=0,
+                         fatal_exceptions=()):
     """Collect and check each product in turn, returning only verified candidates."""
     pending = []
     seen = set()
@@ -165,6 +166,8 @@ async def prefilter_page(items, *, collect, recognize, is_duplicate, reject, pro
         except asyncio.CancelledError:
             raise
         except Exception as error:
+            if isinstance(error, fatal_exceptions):
+                raise
             logger.warning("图片预筛采集详情失败", extra={"event": "image_prefilter_collect_failed", "error_type": type(error).__name__})
         result = await recognize(item) if entry["detail_json"] is not None else prefilter_result(
             "图片预筛", evidence="无法采集商品详情及完整图片，本次不进入推荐",
