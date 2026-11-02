@@ -73,7 +73,7 @@ function getSectionIdFromLink(link) {
 }
 
 function canAccessSection(sectionId) {
-    if (sectionId === 'article-recognition' || sectionId === 'manual-processing') {
+    if (sectionId === 'article-recognition' || sectionId === 'manual-processing' || sectionId === 'result-cleaning' || sectionId === 'duplicate-review' || sectionId === 'duplicate-review-legacy' || sectionId === 'product-cleaning' || sectionId === 'legacy-cleaning' || sectionId === 'legacy-organize' || sectionId === 'data-tables') {
         return canAccessSection('results');
     }
     if (sectionId === 'mendao-query') {
@@ -156,7 +156,11 @@ async function navigateTo(hash) {
     if (requestRevision !== navRequestRevision) return;
     applyNavigationPermissions();
 
-    const rawSectionId = hash.substring(1) || 'tasks';
+    let rawSectionId = hash.substring(1) || 'tasks';
+    if (['result-cleaning', 'duplicate-review'].includes(rawSectionId)) {
+        rawSectionId = 'product-cleaning';
+        window.history.replaceState(null, '', '#product-cleaning');
+    }
     const sectionId = canAccessSection(rawSectionId) ? rawSectionId : '';
     const currentMendaoSection = navMainContent.querySelector('#mendao-query-section');
     if (currentMendaoSection) {
@@ -214,6 +218,16 @@ async function navigateTo(hash) {
             await initializeArticleRecognitionView();
         } else if (sectionId === 'manual-processing') {
             await initializeManualProcessingView();
+        } else if (sectionId === 'product-cleaning') {
+            await initializeProductCleaningView();
+        } else if (sectionId === 'legacy-cleaning') {
+            await initializeResultCleaningView();
+        } else if (sectionId === 'legacy-organize') {
+            await initializeProductOrganizeView();
+        } else if (sectionId === 'duplicate-review-legacy') {
+            await initializeDuplicateReviewView();
+        } else if (sectionId === 'data-tables') {
+            await initializeDataTablesView();
         } else if (sectionId === 'mendao-query') {
             initializeMendaoQueryView();
         } else if (sectionId === 'logs') {

@@ -8,6 +8,7 @@ from typing import Any
 
 
 REQUIRED_NON_WHEEL_COMPONENTS = {
+    "python-jieba-license": ("0.42.1", "jieba-0.42.1-MIT.txt", "522d429662141688e69562df3ef47acb29ed1a3d28147e1c643420740e4e94cc"),
     "dotnet-runtime-notices": ("10.0.12", "THIRD-PARTY-NOTICES.TXT", "6d15e10a101c6bfff2ab4429ed061bf76c456fc4b23ad6b03e0d0f8377148a21"),
     "avalonia-ui": ("12.1.2", "avalonia-MIT.txt", "213814d306090074d234d760239ff0f67eb9b8d20eefb4d5631bb39dbe0b769b"),
     "dotnet-runtime-license": ("10.0.12", "LICENSE.TXT", "d7a68596ab69b06f51ca278a6545148e4269a9381c26d597c13df5d88e08cf5b"),
@@ -20,7 +21,7 @@ REQUIRED_NON_WHEEL_COMPONENTS = {
     "chromium-onnxruntime-headers": ("v1.23.0", "onnxruntime-headers-v1.23.0-MIT.txt", "2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c"),
     "postgresql": ("17.11-3", "server_license.txt", "39294f3f5b41533b307e118ee37c356f32cbc7746fc97e8b91f1b49a9068a24e"),
 }
-EXPECTED_WHEEL_NOTICE_COUNT = 93
+EXPECTED_WHEEL_NOTICE_COUNT = 96
 _LOCKED_REQUIREMENT = re.compile(r"^([A-Za-z0-9][A-Za-z0-9_.-]*)==([^\s\\]+)", re.MULTILINE)
 _HASH = re.compile(r"^[0-9a-f]{64}$")
 
@@ -112,14 +113,17 @@ def validate_notice_inventory(
 
     non_wheel_ids = {component for component in by_id if not component.startswith("python-wheel-")}
     if non_wheel_ids != set(REQUIRED_NON_WHEEL_COMPONENTS):
-        raise ValueError("non-wheel notice inventory differs from the 11 locked components")
+        raise ValueError("non-wheel notice inventory differs from the 12 locked components")
 
     wheels = [entry for entry in components if entry["component"].startswith("python-wheel-")]
     if len(wheels) != EXPECTED_WHEEL_NOTICE_COUNT:
-        raise ValueError("Python wheel notice inventory does not contain the locked 93 notices")
+        raise ValueError("Python wheel notice inventory does not contain the locked 96 notices")
     locked = load_locked_distributions(lock_path)
-    if len(locked) != 60:
-        raise ValueError("Python requirements lock no longer contains the reviewed 60 distributions")
+    if len(locked) != 63:
+        raise ValueError("Python requirements lock no longer contains the reviewed 63 distributions")
+    # jieba 官方源码及构建 wheel 均未附许可证文件，使用上方独立固定 SHA 的官方 MIT 原文补全。
+    if locked.get("jieba", (None, None))[1] != "0.42.1":
+        raise ValueError("jieba source-license exception differs from the reviewed version")
 
     observed_distributions: set[str] = set()
     observed_targets: set[str] = set()
@@ -150,8 +154,8 @@ def validate_notice_inventory(
         observed_sources.add(cache_path)
         observed_distributions.add(canonical)
 
-    if observed_distributions != set(locked):
-        raise ValueError("Python wheel notice distributions differ from the locked 60 distributions")
+    if observed_distributions | {"jieba"} != set(locked):
+        raise ValueError("Python wheel notices and pinned jieba source license differ from the locked 63 distributions")
     if packaged_notice_paths is not None and observed_targets != packaged_notice_paths:
         raise ValueError("packaged Python wheel notice files differ from the inventory")
     if packaged_notice_hashes is not None:

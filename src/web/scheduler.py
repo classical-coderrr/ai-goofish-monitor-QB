@@ -424,7 +424,22 @@ async def reload_scheduler_jobs(scheduler, fetcher_processes, update_task_runnin
     logger.info("正在重新加载定时任务调度器", extra={"event": "scheduler_reload"})
     sys.stdout.flush()
 
-    scheduler.remove_all_jobs()
+    # 只重建采集任务；报表等独立任务不得随采集配置更新而消失。
+    for job in scheduler.get_jobs():
+        if str(job.id).startswith("task_"):
+            scheduler.remove_job(job.id)
+
+    from src.result_cleaning_scheduler import reload_jobs as reload_result_cleaning_jobs
+    try:
+        await reload_result_cleaning_jobs(scheduler)
+    except Exception as exc:
+        logger.error("报表调度加载失败，继续加载采集任务", extra={"error_type": type(exc).__name__})
+
+    from src.product_organize_agent_scheduler import reload_jobs as reload_organize_agent_jobs
+    try:
+        await reload_organize_agent_jobs(scheduler)
+    except Exception as exc:
+        logger.error("商品整理 Agent 调度加载失败，继续加载采集任务", extra={"error_type": type(exc).__name__})
 
     if is_multi_user_mode():
         tasks = _load_storage_tasks_for_scheduler()

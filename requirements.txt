@@ -23,3 +23,5 @@ bcrypt
 filelock
 numpy
 Pillow
+openpyxl==3.1.5
+jieba==0.42.1

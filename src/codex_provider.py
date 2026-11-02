@@ -43,15 +43,20 @@ def _summarize_cli_stderr(stderr: Optional[bytes]) -> str:
 
     message = stderr.decode("utf-8", errors="replace")
     message = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", message)
-    message = re.sub(r"(?i)(Bearer\s+)\S+", r"\1[已隐藏]", message)
+    message = re.sub(r"(?i)((?:Bearer|Basic)\s+)\S+", r"\1[已隐藏]", message)
     message = re.sub(r"\bsk-[A-Za-z0-9_-]{12,}\b", "[已隐藏密钥]", message)
     message = re.sub(
-        r"(?i)(api[_ -]?key\s*[:=]\s*)[^\s,;]+",
+        r"(?i)((?:api[_ -]?key|access[_ -]?token|refresh[_ -]?token|id[_ -]?token|client[_ -]?secret|authorization)[\"']?\s*[:=]\s*[\"']?)[^\s,;\"'&}]+",
         r"\1[已隐藏]",
         message,
     )
     lines = [line.strip() for line in message.splitlines() if line.strip()]
-    return "\n".join(lines[:8])[:800]
+    # CLI 的启动横幅、提示词回显可能很长；真正退出原因通常在末尾。
+    # 优先显示最后一处错误及其上下文，避免只返回模型、目录等横幅信息。
+    errors = [index for index, line in enumerate(lines) if re.search(
+        r"(?i)(?:^error\b|\berror:|\bfatal:|\bcaused by:|\bhttp\s+[45]\d\d|\bstream disconnected|\berror sending request)", line)]
+    selected = lines[errors[-1]:errors[-1] + 8] if errors else lines[-8:]
+    return "\n".join(selected)[:800]
 
 
 class CodexProviderError(RuntimeError):

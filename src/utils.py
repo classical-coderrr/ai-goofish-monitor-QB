@@ -217,7 +217,14 @@ def _replace_jsonl_record(filename: str, data_record: dict, item_id: str) -> boo
 
                         if existing_id == item_id:
                             if not found:
-                                target.write(json.dumps(data_record, ensure_ascii=False) + "\n")
+                                replacement = dict(data_record)
+                                product = dict(replacement.get("商品信息") or {})
+                                for review_key in ("_result_cleaning_review", "_duplicate_review"):
+                                    saved_review = (existing.get("商品信息") or {}).get(review_key)
+                                    if saved_review is not None:
+                                        product[review_key] = saved_review
+                                replacement["商品信息"] = product
+                                target.write(json.dumps(replacement, ensure_ascii=False) + "\n")
                                 found = True
                             # Also collapse any legacy duplicate rows for this product.
                             continue

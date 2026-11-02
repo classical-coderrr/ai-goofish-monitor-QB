@@ -170,6 +170,8 @@ def iter_rows(owner_id: str | None = None):
                 query = query.filter(MonitoringResult.owner_id == owner_id)
             for row, task in query.order_by(MonitoringResult.id).yield_per(100):
                 yield _ref({"商品信息": row.product_info or {}, "AI分析": row.ai_analysis or {},
+                            "卖家信息": row.seller_info or {},
+                            "公开信息浏览时间": row.crawled_at.isoformat() if row.crawled_at else "",
                             "任务名称": task.task_name if task else "",
                             "搜索关键字": task.keyword if task else "",
                             "AI标准": (task.filters or {}).get("ai_prompt_criteria_file", "N/A") if task else "N/A"}, str(row.id), str(row.owner_id or ""))

@@ -3,6 +3,66 @@
   "scope": "Windows x64 portable release inputs verified on 2026-09-13",
   "components": [
     {
+      "component": "python-wheel-openpyxl-licence-rst",
+      "name": "openpyxl LICENCE.rst",
+      "version": "3.1.5",
+      "distribution": "openpyxl",
+      "license_expr": "MIT",
+      "license_source_relative": "site-packages/openpyxl-3.1.5.dist-info/LICENCE.rst",
+      "cache_relative_path": "openpyxl-3.1.5.dist-info/LICENCE.rst",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/openpyxl-3.1.5.dist-info/LICENCE.rst",
+      "bundle_target": "third-party-notices/python-wheel-openpyxl-licence-rst/LICENCE.rst",
+      "metadata_license_files": ["LICENCE.rst"],
+      "evidence_sha256": "0c84bb42f5d367e5ebf9fc2dde35b16141df5ee0fdc189250858bc6c5560f69e",
+      "evidence_verified": true,
+      "is_gap": false
+    },
+    {
+      "component": "python-wheel-et-xmlfile-licence-rst",
+      "name": "et_xmlfile LICENCE.rst",
+      "version": "2.0.0",
+      "distribution": "et_xmlfile",
+      "license_expr": "MIT",
+      "license_source_relative": "site-packages/et_xmlfile-2.0.0.dist-info/LICENCE.rst",
+      "cache_relative_path": "et_xmlfile-2.0.0.dist-info/LICENCE.rst",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/et_xmlfile-2.0.0.dist-info/LICENCE.rst",
+      "bundle_target": "third-party-notices/python-wheel-et-xmlfile-licence-rst/LICENCE.rst",
+      "metadata_license_files": ["LICENCE.python", "LICENCE.rst", "AUTHORS.txt"],
+      "evidence_sha256": "0c84bb42f5d367e5ebf9fc2dde35b16141df5ee0fdc189250858bc6c5560f69e",
+      "evidence_verified": true,
+      "is_gap": false
+    },
+    {
+      "component": "python-wheel-et-xmlfile-licence-python",
+      "name": "et_xmlfile LICENCE.python",
+      "version": "2.0.0",
+      "distribution": "et_xmlfile",
+      "license_expr": "PSF-2.0 AND MIT",
+      "license_source_relative": "site-packages/et_xmlfile-2.0.0.dist-info/LICENCE.python",
+      "cache_relative_path": "et_xmlfile-2.0.0.dist-info/LICENCE.python",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/et_xmlfile-2.0.0.dist-info/LICENCE.python",
+      "bundle_target": "third-party-notices/python-wheel-et-xmlfile-licence-python/LICENCE.python",
+      "metadata_license_files": ["LICENCE.python", "LICENCE.rst", "AUTHORS.txt"],
+      "evidence_sha256": "4ccdaaebc0f44b83720ec0399bb7ab329adce067dd62f73c5535a2dc05628ab2",
+      "evidence_verified": true,
+      "is_gap": false
+    },
+    {
+      "component": "python-jieba-license",
+      "name": "jieba 0.42.1 官方 MIT 原文（源码包及构建 wheel 未附许可文件）",
+      "version": "0.42.1",
+      "license_expr": "MIT",
+      "license_source_relative": "LICENSE",
+      "notice_source": "scripts/portable/third-party-notices/jieba-0.42.1-MIT.txt",
+      "bundle_target": "third-party-notices/python-jieba-license/jieba-0.42.1-MIT.txt",
+      "source_url": "https://raw.githubusercontent.com/fxsjy/jieba/v0.42.1/LICENSE",
+      "source_sha256": "18ba0984839f85853b29fadaf992f7dba8fd0ca0fbeae34de2b8735222dc7a37",
+      "evidence_normalization": "UTF-8 原文末尾补一个 LF；正文不变",
+      "evidence_sha256": "522d429662141688e69562df3ef47acb29ed1a3d28147e1c643420740e4e94cc",
+      "evidence_verified": true,
+      "is_gap": false
+    },
+    {
       "component": "dotnet-runtime-notices",
       "name": "Microsoft.NETCore.App.Runtime.win-x64",
       "version": "10.0.12",
@@ -76,7 +136,7 @@
       "version": "3.13.15",
       "license_expr": "PSF-2.0 and bundled notices",
       "license_source_relative": "LICENSE.txt",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/LICENSE.txt",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/LICENSE.txt",
       "evidence_sha256": "62bec384df47b0328307db41455ff6ea2559e5546b394ac69148561b21703120",
       "evidence_verified": true,
       "is_gap": false
@@ -87,7 +147,7 @@
       "version": "4.0.1",
       "license_expr": "Apache License, Version 2.0 (as stated by distribution metadata)",
       "license_source_relative": "site-packages/bcrypt-4.0.1.dist-info/LICENSE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/bcrypt-4.0.1.dist-info/LICENSE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/bcrypt-4.0.1.dist-info/LICENSE",
       "evidence_sha256": "1ac50a5abd5cff5331d59928d83369b66b0099a88f0111dc2175526b3c666dec",
       "evidence_verified": true,
       "is_gap": false,
@@ -104,7 +164,7 @@
       "version": "1.9.0",
       "license_expr": "Apache License, Version 2.0 (as stated by distribution metadata)",
       "license_source_relative": "site-packages/distro-1.9.0.dist-info/LICENSE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/distro-1.9.0.dist-info/LICENSE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/distro-1.9.0.dist-info/LICENSE",
       "evidence_sha256": "cb5e8e7e5f4a3988e1063c142c60dc2df75605f4c46515e776e3aca6df976e14",
       "evidence_verified": true,
       "is_gap": false,
@@ -121,7 +181,7 @@
       "version": "1.3.0.post0",
       "license_expr": "MIT OR Apache-2.0 (as stated by distribution metadata)",
       "license_source_relative": "site-packages/outcome-1.3.0.post0.dist-info/LICENSE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/outcome-1.3.0.post0.dist-info/LICENSE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/outcome-1.3.0.post0.dist-info/LICENSE",
       "evidence_sha256": "652c878488d1456361e08c3f8607fd7ba59892a14103d15cce4ff93c85b5cc8b",
       "evidence_verified": true,
       "is_gap": false,
@@ -140,7 +200,7 @@
       "version": "1.3.0.post0",
       "license_expr": "MIT OR Apache-2.0 (as stated by distribution metadata)",
       "license_source_relative": "site-packages/outcome-1.3.0.post0.dist-info/LICENSE.APACHE2",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/outcome-1.3.0.post0.dist-info/LICENSE.APACHE2",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/outcome-1.3.0.post0.dist-info/LICENSE.APACHE2",
       "evidence_sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
       "evidence_verified": true,
       "is_gap": false,
@@ -159,7 +219,7 @@
       "version": "1.3.0.post0",
       "license_expr": "MIT OR Apache-2.0 (as stated by distribution metadata)",
       "license_source_relative": "site-packages/outcome-1.3.0.post0.dist-info/LICENSE.MIT",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/outcome-1.3.0.post0.dist-info/LICENSE.MIT",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/outcome-1.3.0.post0.dist-info/LICENSE.MIT",
       "evidence_sha256": "3e6dae555eb92787fc82d1d48355677f454c7f65aeb38d3f9e72bf9a3daf034b",
       "evidence_verified": true,
       "is_gap": false,
@@ -178,7 +238,7 @@
       "version": "1.7.1",
       "license_expr": "BSD (as stated by distribution metadata)",
       "license_source_relative": "site-packages/PySocks-1.7.1.dist-info/LICENSE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/PySocks-1.7.1.dist-info/LICENSE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/PySocks-1.7.1.dist-info/LICENSE",
       "evidence_sha256": "7027e214e014eb78b7adcc1ceda5aca713a79fc4f6a0c52c9da5b3e707e6ffe9",
       "evidence_verified": true,
       "is_gap": false,
@@ -193,7 +253,7 @@
       "version": "4.39.0",
       "license_expr": "Apache-2.0 (as stated by distribution metadata)",
       "license_source_relative": "site-packages/selenium-4.39.0.dist-info/LICENSE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/selenium-4.39.0.dist-info/LICENSE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/selenium-4.39.0.dist-info/LICENSE",
       "evidence_sha256": "1ee8454a0696ac46b0d5b67f85b2a0e3af2b7726e1b82cd182af60fd285bcba3",
       "evidence_verified": true,
       "is_gap": false,
@@ -208,7 +268,7 @@
       "version": "4.39.0",
       "license_expr": "Apache-2.0 (as stated by distribution metadata)",
       "license_source_relative": "site-packages/selenium-4.39.0.dist-info/NOTICE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/selenium-4.39.0.dist-info/NOTICE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/selenium-4.39.0.dist-info/NOTICE",
       "evidence_sha256": "2ad84373d31eb5422a434a5c78eca674cd55263d0f4782603523c18a5e581cf6",
       "evidence_verified": true,
       "is_gap": false,
@@ -223,7 +283,7 @@
       "version": "1.3.1",
       "license_expr": "MIT OR Apache-2.0 (as stated by distribution metadata)",
       "license_source_relative": "site-packages/sniffio-1.3.1.dist-info/LICENSE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/sniffio-1.3.1.dist-info/LICENSE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/sniffio-1.3.1.dist-info/LICENSE",
       "evidence_sha256": "652c878488d1456361e08c3f8607fd7ba59892a14103d15cce4ff93c85b5cc8b",
       "evidence_verified": true,
       "is_gap": false,
@@ -242,7 +302,7 @@
       "version": "1.3.1",
       "license_expr": "MIT OR Apache-2.0 (as stated by distribution metadata)",
       "license_source_relative": "site-packages/sniffio-1.3.1.dist-info/LICENSE.APACHE2",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/sniffio-1.3.1.dist-info/LICENSE.APACHE2",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/sniffio-1.3.1.dist-info/LICENSE.APACHE2",
       "evidence_sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
       "evidence_verified": true,
       "is_gap": false,
@@ -261,7 +321,7 @@
       "version": "1.3.1",
       "license_expr": "MIT OR Apache-2.0 (as stated by distribution metadata)",
       "license_source_relative": "site-packages/sniffio-1.3.1.dist-info/LICENSE.MIT",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/sniffio-1.3.1.dist-info/LICENSE.MIT",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/sniffio-1.3.1.dist-info/LICENSE.MIT",
       "evidence_sha256": "3e6dae555eb92787fc82d1d48355677f454c7f65aeb38d3f9e72bf9a3daf034b",
       "evidence_verified": true,
       "is_gap": false,
@@ -280,7 +340,7 @@
       "version": "2.4.0",
       "license_expr": "Apache 2.0 (as stated by distribution metadata)",
       "license_source_relative": "site-packages/sortedcontainers-2.4.0.dist-info/LICENSE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/sortedcontainers-2.4.0.dist-info/LICENSE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/sortedcontainers-2.4.0.dist-info/LICENSE",
       "evidence_sha256": "1db7cae7fce6452e2e608e401a0f953e0133e4c2d75db69fb8ae851d2086f5b6",
       "evidence_verified": true,
       "is_gap": false,
@@ -295,7 +355,7 @@
       "version": "0.12.2",
       "license_expr": "Not stated in distribution metadata; included LICENSE text",
       "license_source_relative": "site-packages/trio_websocket-0.12.2.dist-info/LICENSE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/trio_websocket-0.12.2.dist-info/LICENSE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/trio_websocket-0.12.2.dist-info/LICENSE",
       "evidence_sha256": "2d5e3fc506b6c87ad93b77b9aa76009a58fea72be5fb56e6803bc08cb2887999",
       "evidence_verified": true,
       "is_gap": false,
@@ -312,7 +372,7 @@
       "version": "4.0.2",
       "license_expr": "Not stated in distribution metadata; included LICENSE text",
       "license_source_relative": "site-packages/webdriver_manager-4.0.2.dist-info/LICENSE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/webdriver_manager-4.0.2.dist-info/LICENSE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/webdriver_manager-4.0.2.dist-info/LICENSE",
       "evidence_sha256": "f885d4d66ef7cbb5e54c14a89d6e611efb505a567329b1156aa1842b840093eb",
       "evidence_verified": true,
       "is_gap": false,
@@ -329,7 +389,7 @@
       "version": "1.57.0",
       "license_expr": "Apache-2.0; bundled third-party notices",
       "license_source_relative": "site-packages/playwright/driver/package/ThirdPartyNotices.txt",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/playwright/driver/package/ThirdPartyNotices.txt",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/playwright/driver/package/ThirdPartyNotices.txt",
       "evidence_sha256": "3c338d6e7da464cd2c935351162dc472ca21d807cb81b9eccf521bb35731d8da",
       "evidence_verified": true,
       "is_gap": false
@@ -386,7 +446,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/aiofiles-25.1.0.dist-info/licenses/LICENSE",
       "cache_relative_path": "aiofiles-25.1.0.dist-info/licenses/LICENSE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/aiofiles-25.1.0.dist-info/licenses/LICENSE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/aiofiles-25.1.0.dist-info/licenses/LICENSE",
       "bundle_target": "third-party-notices/python-wheel-aiofiles-license/LICENSE",
       "metadata_license_files": [
         "LICENSE",
@@ -404,7 +464,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/aiofiles-25.1.0.dist-info/licenses/NOTICE",
       "cache_relative_path": "aiofiles-25.1.0.dist-info/licenses/NOTICE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/aiofiles-25.1.0.dist-info/licenses/NOTICE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/aiofiles-25.1.0.dist-info/licenses/NOTICE",
       "bundle_target": "third-party-notices/python-wheel-aiofiles-notice/NOTICE",
       "metadata_license_files": [
         "LICENSE",
@@ -422,7 +482,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/annotated_doc-0.0.5.dist-info/licenses/LICENSE",
       "cache_relative_path": "annotated_doc-0.0.5.dist-info/licenses/LICENSE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/annotated_doc-0.0.5.dist-info/licenses/LICENSE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/annotated_doc-0.0.5.dist-info/licenses/LICENSE",
       "bundle_target": "third-party-notices/python-wheel-annotated-doc-license/LICENSE",
       "metadata_license_files": [
         "LICENSE"
@@ -439,7 +499,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/annotated_types-0.8.0.dist-info/licenses/LICENSE",
       "cache_relative_path": "annotated_types-0.8.0.dist-info/licenses/LICENSE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/annotated_types-0.8.0.dist-info/licenses/LICENSE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/annotated_types-0.8.0.dist-info/licenses/LICENSE",
       "bundle_target": "third-party-notices/python-wheel-annotated-types-license/LICENSE",
       "metadata_license_files": [
         "LICENSE"
@@ -456,7 +516,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/anyio-4.15.1.dist-info/licenses/LICENSE",
       "cache_relative_path": "anyio-4.15.1.dist-info/licenses/LICENSE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/anyio-4.15.1.dist-info/licenses/LICENSE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/anyio-4.15.1.dist-info/licenses/LICENSE",
       "bundle_target": "third-party-notices/python-wheel-anyio-license/LICENSE",
       "metadata_license_files": [
         "LICENSE"
@@ -473,7 +533,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/apscheduler-3.11.2.dist-info/licenses/LICENSE.txt",
       "cache_relative_path": "apscheduler-3.11.2.dist-info/licenses/LICENSE.txt",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/apscheduler-3.11.2.dist-info/licenses/LICENSE.txt",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/apscheduler-3.11.2.dist-info/licenses/LICENSE.txt",
       "bundle_target": "third-party-notices/python-wheel-apscheduler-license-txt/LICENSE.txt",
       "metadata_license_files": [
         "LICENSE.txt"
@@ -490,7 +550,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/attrs-26.1.0.dist-info/licenses/LICENSE",
       "cache_relative_path": "attrs-26.1.0.dist-info/licenses/LICENSE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/attrs-26.1.0.dist-info/licenses/LICENSE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/attrs-26.1.0.dist-info/licenses/LICENSE",
       "bundle_target": "third-party-notices/python-wheel-attrs-license/LICENSE",
       "metadata_license_files": [
         "LICENSE"
@@ -507,7 +567,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/beautifulsoup4-4.14.3.dist-info/licenses/LICENSE",
       "cache_relative_path": "beautifulsoup4-4.14.3.dist-info/licenses/LICENSE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/beautifulsoup4-4.14.3.dist-info/licenses/LICENSE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/beautifulsoup4-4.14.3.dist-info/licenses/LICENSE",
       "bundle_target": "third-party-notices/python-wheel-beautifulsoup4-license/LICENSE",
       "metadata_license_files": [
         "AUTHORS",
@@ -525,7 +585,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/certifi-2026.7.22.dist-info/licenses/LICENSE",
       "cache_relative_path": "certifi-2026.7.22.dist-info/licenses/LICENSE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/certifi-2026.7.22.dist-info/licenses/LICENSE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/certifi-2026.7.22.dist-info/licenses/LICENSE",
       "bundle_target": "third-party-notices/python-wheel-certifi-license/LICENSE",
       "metadata_license_files": [
         "LICENSE"
@@ -542,7 +602,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/cffi-2.1.1.dist-info/licenses/LICENSE",
       "cache_relative_path": "cffi-2.1.1.dist-info/licenses/LICENSE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/cffi-2.1.1.dist-info/licenses/LICENSE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/cffi-2.1.1.dist-info/licenses/LICENSE",
       "bundle_target": "third-party-notices/python-wheel-cffi-license/LICENSE",
       "metadata_license_files": [
         "LICENSE"
@@ -559,7 +619,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/charset_normalizer-3.5.1.dist-info/licenses/LICENSE",
       "cache_relative_path": "charset_normalizer-3.5.1.dist-info/licenses/LICENSE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/charset_normalizer-3.5.1.dist-info/licenses/LICENSE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/charset_normalizer-3.5.1.dist-info/licenses/LICENSE",
       "bundle_target": "third-party-notices/python-wheel-charset-normalizer-license/LICENSE",
       "metadata_license_files": [
         "LICENSE"
@@ -576,7 +636,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/click-8.5.0.dist-info/licenses/LICENSE.txt",
       "cache_relative_path": "click-8.5.0.dist-info/licenses/LICENSE.txt",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/click-8.5.0.dist-info/licenses/LICENSE.txt",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/click-8.5.0.dist-info/licenses/LICENSE.txt",
       "bundle_target": "third-party-notices/python-wheel-click-license-txt/LICENSE.txt",
       "metadata_license_files": [
         "LICENSE.txt"
@@ -593,7 +653,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/colorama-0.4.6.dist-info/licenses/LICENSE.txt",
       "cache_relative_path": "colorama-0.4.6.dist-info/licenses/LICENSE.txt",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/colorama-0.4.6.dist-info/licenses/LICENSE.txt",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/colorama-0.4.6.dist-info/licenses/LICENSE.txt",
       "bundle_target": "third-party-notices/python-wheel-colorama-license-txt/LICENSE.txt",
       "metadata_license_files": [
         "LICENSE.txt"
@@ -610,7 +670,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/cryptography-46.0.3.dist-info/licenses/LICENSE",
       "cache_relative_path": "cryptography-46.0.3.dist-info/licenses/LICENSE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/cryptography-46.0.3.dist-info/licenses/LICENSE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/cryptography-46.0.3.dist-info/licenses/LICENSE",
       "bundle_target": "third-party-notices/python-wheel-cryptography-license/LICENSE",
       "metadata_license_files": [
         "LICENSE",
@@ -629,7 +689,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/cryptography-46.0.3.dist-info/licenses/LICENSE.APACHE",
       "cache_relative_path": "cryptography-46.0.3.dist-info/licenses/LICENSE.APACHE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/cryptography-46.0.3.dist-info/licenses/LICENSE.APACHE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/cryptography-46.0.3.dist-info/licenses/LICENSE.APACHE",
       "bundle_target": "third-party-notices/python-wheel-cryptography-license-apache/LICENSE.APACHE",
       "metadata_license_files": [
         "LICENSE",
@@ -648,7 +708,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/cryptography-46.0.3.dist-info/licenses/LICENSE.BSD",
       "cache_relative_path": "cryptography-46.0.3.dist-info/licenses/LICENSE.BSD",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/cryptography-46.0.3.dist-info/licenses/LICENSE.BSD",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/cryptography-46.0.3.dist-info/licenses/LICENSE.BSD",
       "bundle_target": "third-party-notices/python-wheel-cryptography-license-bsd/LICENSE.BSD",
       "metadata_license_files": [
         "LICENSE",
@@ -667,7 +727,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/fastapi-0.127.0.dist-info/licenses/LICENSE",
       "cache_relative_path": "fastapi-0.127.0.dist-info/licenses/LICENSE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/fastapi-0.127.0.dist-info/licenses/LICENSE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/fastapi-0.127.0.dist-info/licenses/LICENSE",
       "bundle_target": "third-party-notices/python-wheel-fastapi-license/LICENSE",
       "metadata_license_files": [
         "LICENSE"
@@ -684,7 +744,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/filelock-3.20.3.dist-info/licenses/LICENSE",
       "cache_relative_path": "filelock-3.20.3.dist-info/licenses/LICENSE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/filelock-3.20.3.dist-info/licenses/LICENSE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/filelock-3.20.3.dist-info/licenses/LICENSE",
       "bundle_target": "third-party-notices/python-wheel-filelock-license/LICENSE",
       "metadata_license_files": [
         "LICENSE"
@@ -701,7 +761,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/greenlet-3.5.5.dist-info/licenses/LICENSE",
       "cache_relative_path": "greenlet-3.5.5.dist-info/licenses/LICENSE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/greenlet-3.5.5.dist-info/licenses/LICENSE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/greenlet-3.5.5.dist-info/licenses/LICENSE",
       "bundle_target": "third-party-notices/python-wheel-greenlet-license/LICENSE",
       "metadata_license_files": [
         "LICENSE",
@@ -719,7 +779,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/greenlet-3.5.5.dist-info/licenses/LICENSE.PSF",
       "cache_relative_path": "greenlet-3.5.5.dist-info/licenses/LICENSE.PSF",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/greenlet-3.5.5.dist-info/licenses/LICENSE.PSF",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/greenlet-3.5.5.dist-info/licenses/LICENSE.PSF",
       "bundle_target": "third-party-notices/python-wheel-greenlet-license-psf/LICENSE.PSF",
       "metadata_license_files": [
         "LICENSE",
@@ -737,7 +797,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/h11-0.16.0.dist-info/licenses/LICENSE.txt",
       "cache_relative_path": "h11-0.16.0.dist-info/licenses/LICENSE.txt",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/h11-0.16.0.dist-info/licenses/LICENSE.txt",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/h11-0.16.0.dist-info/licenses/LICENSE.txt",
       "bundle_target": "third-party-notices/python-wheel-h11-license-txt/LICENSE.txt",
       "metadata_license_files": [
         "LICENSE.txt"
@@ -754,7 +814,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/httpcore-1.0.9.dist-info/licenses/LICENSE.md",
       "cache_relative_path": "httpcore-1.0.9.dist-info/licenses/LICENSE.md",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/httpcore-1.0.9.dist-info/licenses/LICENSE.md",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/httpcore-1.0.9.dist-info/licenses/LICENSE.md",
       "bundle_target": "third-party-notices/python-wheel-httpcore-license-md/LICENSE.md",
       "metadata_license_files": [
         "LICENSE.md"
@@ -771,7 +831,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/httpx-0.28.1.dist-info/licenses/LICENSE.md",
       "cache_relative_path": "httpx-0.28.1.dist-info/licenses/LICENSE.md",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/httpx-0.28.1.dist-info/licenses/LICENSE.md",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/httpx-0.28.1.dist-info/licenses/LICENSE.md",
       "bundle_target": "third-party-notices/python-wheel-httpx-license-md/LICENSE.md",
       "metadata_license_files": [],
       "evidence_sha256": "4ec59d544f12b5f539a3a716fd321ac58ccd8030b465221f2c880200cdf28d8d",
@@ -786,7 +846,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/idna-3.19.dist-info/licenses/LICENSE.md",
       "cache_relative_path": "idna-3.19.dist-info/licenses/LICENSE.md",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/idna-3.19.dist-info/licenses/LICENSE.md",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/idna-3.19.dist-info/licenses/LICENSE.md",
       "bundle_target": "third-party-notices/python-wheel-idna-license-md/LICENSE.md",
       "metadata_license_files": [
         "LICENSE.md"
@@ -803,7 +863,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/jinja2-3.1.6.dist-info/licenses/LICENSE.txt",
       "cache_relative_path": "jinja2-3.1.6.dist-info/licenses/LICENSE.txt",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/jinja2-3.1.6.dist-info/licenses/LICENSE.txt",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/jinja2-3.1.6.dist-info/licenses/LICENSE.txt",
       "bundle_target": "third-party-notices/python-wheel-jinja2-license-txt/LICENSE.txt",
       "metadata_license_files": [
         "LICENSE.txt"
@@ -820,7 +880,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/jiter-0.16.0.dist-info/licenses/LICENSE",
       "cache_relative_path": "jiter-0.16.0.dist-info/licenses/LICENSE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/jiter-0.16.0.dist-info/licenses/LICENSE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/jiter-0.16.0.dist-info/licenses/LICENSE",
       "bundle_target": "third-party-notices/python-wheel-jiter-license/LICENSE",
       "metadata_license_files": [
         "LICENSE"
@@ -837,7 +897,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/lxml-6.0.2.dist-info/licenses/LICENSE.txt",
       "cache_relative_path": "lxml-6.0.2.dist-info/licenses/LICENSE.txt",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/lxml-6.0.2.dist-info/licenses/LICENSE.txt",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/lxml-6.0.2.dist-info/licenses/LICENSE.txt",
       "bundle_target": "third-party-notices/python-wheel-lxml-license-txt/LICENSE.txt",
       "metadata_license_files": [
         "LICENSE.txt",
@@ -855,7 +915,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/lxml-6.0.2.dist-info/licenses/LICENSES.txt",
       "cache_relative_path": "lxml-6.0.2.dist-info/licenses/LICENSES.txt",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/lxml-6.0.2.dist-info/licenses/LICENSES.txt",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/lxml-6.0.2.dist-info/licenses/LICENSES.txt",
       "bundle_target": "third-party-notices/python-wheel-lxml-licenses-txt/LICENSES.txt",
       "metadata_license_files": [
         "LICENSE.txt",
@@ -873,7 +933,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/markupsafe-3.0.3.dist-info/licenses/LICENSE.txt",
       "cache_relative_path": "markupsafe-3.0.3.dist-info/licenses/LICENSE.txt",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/markupsafe-3.0.3.dist-info/licenses/LICENSE.txt",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/markupsafe-3.0.3.dist-info/licenses/LICENSE.txt",
       "bundle_target": "third-party-notices/python-wheel-markupsafe-license-txt/LICENSE.txt",
       "metadata_license_files": [
         "LICENSE.txt"
@@ -890,7 +950,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/numpy-2.4.1.dist-info/licenses/LICENSE.txt",
       "cache_relative_path": "numpy-2.4.1.dist-info/licenses/LICENSE.txt",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/numpy-2.4.1.dist-info/licenses/LICENSE.txt",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/numpy-2.4.1.dist-info/licenses/LICENSE.txt",
       "bundle_target": "third-party-notices/python-wheel-numpy-license-txt/LICENSE.txt",
       "metadata_license_files": [
         "LICENSE.txt",
@@ -923,7 +983,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/numpy-2.4.1.dist-info/licenses/numpy/_core/include/numpy/libdivide/LICENSE.txt",
       "cache_relative_path": "numpy-2.4.1.dist-info/licenses/numpy/_core/include/numpy/libdivide/LICENSE.txt",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/numpy-2.4.1.dist-info/licenses/numpy/_core/include/numpy/libdivide/LICENSE.txt",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/numpy-2.4.1.dist-info/licenses/numpy/_core/include/numpy/libdivide/LICENSE.txt",
       "bundle_target": "third-party-notices/python-wheel-numpy-numpy-core-include-numpy-libdivide-license-txt/LICENSE.txt",
       "metadata_license_files": [
         "LICENSE.txt",
@@ -956,7 +1016,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/numpy-2.4.1.dist-info/licenses/numpy/_core/src/common/pythoncapi-compat/COPYING",
       "cache_relative_path": "numpy-2.4.1.dist-info/licenses/numpy/_core/src/common/pythoncapi-compat/COPYING",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/numpy-2.4.1.dist-info/licenses/numpy/_core/src/common/pythoncapi-compat/COPYING",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/numpy-2.4.1.dist-info/licenses/numpy/_core/src/common/pythoncapi-compat/COPYING",
       "bundle_target": "third-party-notices/python-wheel-numpy-numpy-core-src-common-pythoncapi-compat-copying/COPYING",
       "metadata_license_files": [
         "LICENSE.txt",
@@ -989,7 +1049,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/numpy-2.4.1.dist-info/licenses/numpy/_core/src/highway/LICENSE",
       "cache_relative_path": "numpy-2.4.1.dist-info/licenses/numpy/_core/src/highway/LICENSE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/numpy-2.4.1.dist-info/licenses/numpy/_core/src/highway/LICENSE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/numpy-2.4.1.dist-info/licenses/numpy/_core/src/highway/LICENSE",
       "bundle_target": "third-party-notices/python-wheel-numpy-numpy-core-src-highway-license/LICENSE",
       "metadata_license_files": [
         "LICENSE.txt",
@@ -1022,7 +1082,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/numpy-2.4.1.dist-info/licenses/numpy/_core/src/multiarray/dragon4_LICENSE.txt",
       "cache_relative_path": "numpy-2.4.1.dist-info/licenses/numpy/_core/src/multiarray/dragon4_LICENSE.txt",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/numpy-2.4.1.dist-info/licenses/numpy/_core/src/multiarray/dragon4_LICENSE.txt",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/numpy-2.4.1.dist-info/licenses/numpy/_core/src/multiarray/dragon4_LICENSE.txt",
       "bundle_target": "third-party-notices/python-wheel-numpy-numpy-core-src-multiarray-dragon4-license-txt/dragon4_LICENSE.txt",
       "metadata_license_files": [
         "LICENSE.txt",
@@ -1055,7 +1115,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/numpy-2.4.1.dist-info/licenses/numpy/_core/src/npysort/x86-simd-sort/LICENSE.md",
       "cache_relative_path": "numpy-2.4.1.dist-info/licenses/numpy/_core/src/npysort/x86-simd-sort/LICENSE.md",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/numpy-2.4.1.dist-info/licenses/numpy/_core/src/npysort/x86-simd-sort/LICENSE.md",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/numpy-2.4.1.dist-info/licenses/numpy/_core/src/npysort/x86-simd-sort/LICENSE.md",
       "bundle_target": "third-party-notices/python-wheel-numpy-numpy-core-src-npysort-x86-simd-sort-license-md/LICENSE.md",
       "metadata_license_files": [
         "LICENSE.txt",
@@ -1088,7 +1148,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/numpy-2.4.1.dist-info/licenses/numpy/_core/src/umath/svml/LICENSE",
       "cache_relative_path": "numpy-2.4.1.dist-info/licenses/numpy/_core/src/umath/svml/LICENSE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/numpy-2.4.1.dist-info/licenses/numpy/_core/src/umath/svml/LICENSE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/numpy-2.4.1.dist-info/licenses/numpy/_core/src/umath/svml/LICENSE",
       "bundle_target": "third-party-notices/python-wheel-numpy-numpy-core-src-umath-svml-license/LICENSE",
       "metadata_license_files": [
         "LICENSE.txt",
@@ -1121,7 +1181,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/numpy-2.4.1.dist-info/licenses/numpy/fft/pocketfft/LICENSE.md",
       "cache_relative_path": "numpy-2.4.1.dist-info/licenses/numpy/fft/pocketfft/LICENSE.md",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/numpy-2.4.1.dist-info/licenses/numpy/fft/pocketfft/LICENSE.md",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/numpy-2.4.1.dist-info/licenses/numpy/fft/pocketfft/LICENSE.md",
       "bundle_target": "third-party-notices/python-wheel-numpy-numpy-fft-pocketfft-license-md/LICENSE.md",
       "metadata_license_files": [
         "LICENSE.txt",
@@ -1154,7 +1214,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/numpy-2.4.1.dist-info/licenses/numpy/linalg/lapack_lite/LICENSE.txt",
       "cache_relative_path": "numpy-2.4.1.dist-info/licenses/numpy/linalg/lapack_lite/LICENSE.txt",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/numpy-2.4.1.dist-info/licenses/numpy/linalg/lapack_lite/LICENSE.txt",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/numpy-2.4.1.dist-info/licenses/numpy/linalg/lapack_lite/LICENSE.txt",
       "bundle_target": "third-party-notices/python-wheel-numpy-numpy-linalg-lapack-lite-license-txt/LICENSE.txt",
       "metadata_license_files": [
         "LICENSE.txt",
@@ -1187,7 +1247,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/numpy-2.4.1.dist-info/licenses/numpy/ma/LICENSE",
       "cache_relative_path": "numpy-2.4.1.dist-info/licenses/numpy/ma/LICENSE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/numpy-2.4.1.dist-info/licenses/numpy/ma/LICENSE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/numpy-2.4.1.dist-info/licenses/numpy/ma/LICENSE",
       "bundle_target": "third-party-notices/python-wheel-numpy-numpy-ma-license/LICENSE",
       "metadata_license_files": [
         "LICENSE.txt",
@@ -1220,7 +1280,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/numpy-2.4.1.dist-info/licenses/numpy/random/LICENSE.md",
       "cache_relative_path": "numpy-2.4.1.dist-info/licenses/numpy/random/LICENSE.md",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/numpy-2.4.1.dist-info/licenses/numpy/random/LICENSE.md",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/numpy-2.4.1.dist-info/licenses/numpy/random/LICENSE.md",
       "bundle_target": "third-party-notices/python-wheel-numpy-numpy-random-license-md/LICENSE.md",
       "metadata_license_files": [
         "LICENSE.txt",
@@ -1253,7 +1313,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/numpy-2.4.1.dist-info/licenses/numpy/random/src/distributions/LICENSE.md",
       "cache_relative_path": "numpy-2.4.1.dist-info/licenses/numpy/random/src/distributions/LICENSE.md",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/numpy-2.4.1.dist-info/licenses/numpy/random/src/distributions/LICENSE.md",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/numpy-2.4.1.dist-info/licenses/numpy/random/src/distributions/LICENSE.md",
       "bundle_target": "third-party-notices/python-wheel-numpy-numpy-random-src-distributions-license-md/LICENSE.md",
       "metadata_license_files": [
         "LICENSE.txt",
@@ -1286,7 +1346,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/numpy-2.4.1.dist-info/licenses/numpy/random/src/mt19937/LICENSE.md",
       "cache_relative_path": "numpy-2.4.1.dist-info/licenses/numpy/random/src/mt19937/LICENSE.md",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/numpy-2.4.1.dist-info/licenses/numpy/random/src/mt19937/LICENSE.md",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/numpy-2.4.1.dist-info/licenses/numpy/random/src/mt19937/LICENSE.md",
       "bundle_target": "third-party-notices/python-wheel-numpy-numpy-random-src-mt19937-license-md/LICENSE.md",
       "metadata_license_files": [
         "LICENSE.txt",
@@ -1319,7 +1379,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/numpy-2.4.1.dist-info/licenses/numpy/random/src/pcg64/LICENSE.md",
       "cache_relative_path": "numpy-2.4.1.dist-info/licenses/numpy/random/src/pcg64/LICENSE.md",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/numpy-2.4.1.dist-info/licenses/numpy/random/src/pcg64/LICENSE.md",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/numpy-2.4.1.dist-info/licenses/numpy/random/src/pcg64/LICENSE.md",
       "bundle_target": "third-party-notices/python-wheel-numpy-numpy-random-src-pcg64-license-md/LICENSE.md",
       "metadata_license_files": [
         "LICENSE.txt",
@@ -1352,7 +1412,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/numpy-2.4.1.dist-info/licenses/numpy/random/src/philox/LICENSE.md",
       "cache_relative_path": "numpy-2.4.1.dist-info/licenses/numpy/random/src/philox/LICENSE.md",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/numpy-2.4.1.dist-info/licenses/numpy/random/src/philox/LICENSE.md",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/numpy-2.4.1.dist-info/licenses/numpy/random/src/philox/LICENSE.md",
       "bundle_target": "third-party-notices/python-wheel-numpy-numpy-random-src-philox-license-md/LICENSE.md",
       "metadata_license_files": [
         "LICENSE.txt",
@@ -1385,7 +1445,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/numpy-2.4.1.dist-info/licenses/numpy/random/src/sfc64/LICENSE.md",
       "cache_relative_path": "numpy-2.4.1.dist-info/licenses/numpy/random/src/sfc64/LICENSE.md",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/numpy-2.4.1.dist-info/licenses/numpy/random/src/sfc64/LICENSE.md",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/numpy-2.4.1.dist-info/licenses/numpy/random/src/sfc64/LICENSE.md",
       "bundle_target": "third-party-notices/python-wheel-numpy-numpy-random-src-sfc64-license-md/LICENSE.md",
       "metadata_license_files": [
         "LICENSE.txt",
@@ -1418,7 +1478,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/numpy-2.4.1.dist-info/licenses/numpy/random/src/splitmix64/LICENSE.md",
       "cache_relative_path": "numpy-2.4.1.dist-info/licenses/numpy/random/src/splitmix64/LICENSE.md",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/numpy-2.4.1.dist-info/licenses/numpy/random/src/splitmix64/LICENSE.md",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/numpy-2.4.1.dist-info/licenses/numpy/random/src/splitmix64/LICENSE.md",
       "bundle_target": "third-party-notices/python-wheel-numpy-numpy-random-src-splitmix64-license-md/LICENSE.md",
       "metadata_license_files": [
         "LICENSE.txt",
@@ -1451,7 +1511,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/openai-2.14.0.dist-info/licenses/LICENSE",
       "cache_relative_path": "openai-2.14.0.dist-info/licenses/LICENSE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/openai-2.14.0.dist-info/licenses/LICENSE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/openai-2.14.0.dist-info/licenses/LICENSE",
       "bundle_target": "third-party-notices/python-wheel-openai-license/LICENSE",
       "metadata_license_files": [],
       "evidence_sha256": "d711ed37bb19ae7249af8d093b8fc6ea758fd3554b92ac61500c1ad3cc0e3fb9",
@@ -1466,7 +1526,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/packaging-26.3.dist-info/licenses/LICENSE",
       "cache_relative_path": "packaging-26.3.dist-info/licenses/LICENSE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/packaging-26.3.dist-info/licenses/LICENSE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/packaging-26.3.dist-info/licenses/LICENSE",
       "bundle_target": "third-party-notices/python-wheel-packaging-license/LICENSE",
       "metadata_license_files": [
         "LICENSE",
@@ -1485,7 +1545,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/packaging-26.3.dist-info/licenses/LICENSE.APACHE",
       "cache_relative_path": "packaging-26.3.dist-info/licenses/LICENSE.APACHE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/packaging-26.3.dist-info/licenses/LICENSE.APACHE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/packaging-26.3.dist-info/licenses/LICENSE.APACHE",
       "bundle_target": "third-party-notices/python-wheel-packaging-license-apache/LICENSE.APACHE",
       "metadata_license_files": [
         "LICENSE",
@@ -1504,7 +1564,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/packaging-26.3.dist-info/licenses/LICENSE.BSD",
       "cache_relative_path": "packaging-26.3.dist-info/licenses/LICENSE.BSD",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/packaging-26.3.dist-info/licenses/LICENSE.BSD",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/packaging-26.3.dist-info/licenses/LICENSE.BSD",
       "bundle_target": "third-party-notices/python-wheel-packaging-license-bsd/LICENSE.BSD",
       "metadata_license_files": [
         "LICENSE",
@@ -1523,7 +1583,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/pillow-12.0.0.dist-info/licenses/LICENSE",
       "cache_relative_path": "pillow-12.0.0.dist-info/licenses/LICENSE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/pillow-12.0.0.dist-info/licenses/LICENSE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/pillow-12.0.0.dist-info/licenses/LICENSE",
       "bundle_target": "third-party-notices/python-wheel-pillow-license/LICENSE",
       "metadata_license_files": [
         "LICENSE"
@@ -1540,7 +1600,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/playwright-1.57.0.dist-info/licenses/LICENSE",
       "cache_relative_path": "playwright-1.57.0.dist-info/licenses/LICENSE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/playwright-1.57.0.dist-info/licenses/LICENSE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/playwright-1.57.0.dist-info/licenses/LICENSE",
       "bundle_target": "third-party-notices/python-wheel-playwright-license/LICENSE",
       "metadata_license_files": [
         "LICENSE"
@@ -1557,7 +1617,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/psycopg2_binary-2.9.11.dist-info/licenses/LICENSE",
       "cache_relative_path": "psycopg2_binary-2.9.11.dist-info/licenses/LICENSE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/psycopg2_binary-2.9.11.dist-info/licenses/LICENSE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/psycopg2_binary-2.9.11.dist-info/licenses/LICENSE",
       "bundle_target": "third-party-notices/python-wheel-psycopg2-binary-license/LICENSE",
       "metadata_license_files": [
         "LICENSE"
@@ -1574,7 +1634,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/pycparser-3.0.dist-info/licenses/LICENSE",
       "cache_relative_path": "pycparser-3.0.dist-info/licenses/LICENSE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/pycparser-3.0.dist-info/licenses/LICENSE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/pycparser-3.0.dist-info/licenses/LICENSE",
       "bundle_target": "third-party-notices/python-wheel-pycparser-license/LICENSE",
       "metadata_license_files": [
         "LICENSE"
@@ -1591,7 +1651,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/pydantic-2.12.3.dist-info/licenses/LICENSE",
       "cache_relative_path": "pydantic-2.12.3.dist-info/licenses/LICENSE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/pydantic-2.12.3.dist-info/licenses/LICENSE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/pydantic-2.12.3.dist-info/licenses/LICENSE",
       "bundle_target": "third-party-notices/python-wheel-pydantic-license/LICENSE",
       "metadata_license_files": [
         "LICENSE"
@@ -1608,7 +1668,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/pydantic_core-2.41.4.dist-info/licenses/LICENSE",
       "cache_relative_path": "pydantic_core-2.41.4.dist-info/licenses/LICENSE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/pydantic_core-2.41.4.dist-info/licenses/LICENSE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/pydantic_core-2.41.4.dist-info/licenses/LICENSE",
       "bundle_target": "third-party-notices/python-wheel-pydantic-core-license/LICENSE",
       "metadata_license_files": [
         "LICENSE"
@@ -1625,7 +1685,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/pyee-13.0.1.dist-info/licenses/LICENSE",
       "cache_relative_path": "pyee-13.0.1.dist-info/licenses/LICENSE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/pyee-13.0.1.dist-info/licenses/LICENSE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/pyee-13.0.1.dist-info/licenses/LICENSE",
       "bundle_target": "third-party-notices/python-wheel-pyee-license/LICENSE",
       "metadata_license_files": [
         "LICENSE"
@@ -1642,7 +1702,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/python_dotenv-1.1.0.dist-info/licenses/LICENSE",
       "cache_relative_path": "python_dotenv-1.1.0.dist-info/licenses/LICENSE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/python_dotenv-1.1.0.dist-info/licenses/LICENSE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/python_dotenv-1.1.0.dist-info/licenses/LICENSE",
       "bundle_target": "third-party-notices/python-wheel-python-dotenv-license/LICENSE",
       "metadata_license_files": [
         "LICENSE"
@@ -1659,7 +1719,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/python_multipart-0.0.21.dist-info/licenses/LICENSE.txt",
       "cache_relative_path": "python_multipart-0.0.21.dist-info/licenses/LICENSE.txt",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/python_multipart-0.0.21.dist-info/licenses/LICENSE.txt",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/python_multipart-0.0.21.dist-info/licenses/LICENSE.txt",
       "bundle_target": "third-party-notices/python-wheel-python-multipart-license-txt/LICENSE.txt",
       "metadata_license_files": [
         "LICENSE.txt"
@@ -1676,7 +1736,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/python_telegram_bot-22.5.dist-info/licenses/LICENSE",
       "cache_relative_path": "python_telegram_bot-22.5.dist-info/licenses/LICENSE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/python_telegram_bot-22.5.dist-info/licenses/LICENSE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/python_telegram_bot-22.5.dist-info/licenses/LICENSE",
       "bundle_target": "third-party-notices/python-wheel-python-telegram-bot-license/LICENSE",
       "metadata_license_files": [
         "LICENSE",
@@ -1695,7 +1755,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/python_telegram_bot-22.5.dist-info/licenses/LICENSE.dual",
       "cache_relative_path": "python_telegram_bot-22.5.dist-info/licenses/LICENSE.dual",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/python_telegram_bot-22.5.dist-info/licenses/LICENSE.dual",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/python_telegram_bot-22.5.dist-info/licenses/LICENSE.dual",
       "bundle_target": "third-party-notices/python-wheel-python-telegram-bot-license-dual/LICENSE.dual",
       "metadata_license_files": [
         "LICENSE",
@@ -1714,7 +1774,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/python_telegram_bot-22.5.dist-info/licenses/LICENSE.lesser",
       "cache_relative_path": "python_telegram_bot-22.5.dist-info/licenses/LICENSE.lesser",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/python_telegram_bot-22.5.dist-info/licenses/LICENSE.lesser",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/python_telegram_bot-22.5.dist-info/licenses/LICENSE.lesser",
       "bundle_target": "third-party-notices/python-wheel-python-telegram-bot-license-lesser/LICENSE.lesser",
       "metadata_license_files": [
         "LICENSE",
@@ -1733,7 +1793,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/requests-2.32.5.dist-info/licenses/LICENSE",
       "cache_relative_path": "requests-2.32.5.dist-info/licenses/LICENSE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/requests-2.32.5.dist-info/licenses/LICENSE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/requests-2.32.5.dist-info/licenses/LICENSE",
       "bundle_target": "third-party-notices/python-wheel-requests-license/LICENSE",
       "metadata_license_files": [
         "LICENSE"
@@ -1750,7 +1810,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/soupsieve-2.9.2.dist-info/licenses/LICENSE.md",
       "cache_relative_path": "soupsieve-2.9.2.dist-info/licenses/LICENSE.md",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/soupsieve-2.9.2.dist-info/licenses/LICENSE.md",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/soupsieve-2.9.2.dist-info/licenses/LICENSE.md",
       "bundle_target": "third-party-notices/python-wheel-soupsieve-license-md/LICENSE.md",
       "metadata_license_files": [
         "LICENSE.md"
@@ -1767,7 +1827,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/sqlalchemy-2.0.45.dist-info/licenses/LICENSE",
       "cache_relative_path": "sqlalchemy-2.0.45.dist-info/licenses/LICENSE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/sqlalchemy-2.0.45.dist-info/licenses/LICENSE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/sqlalchemy-2.0.45.dist-info/licenses/LICENSE",
       "bundle_target": "third-party-notices/python-wheel-sqlalchemy-license/LICENSE",
       "metadata_license_files": [
         "LICENSE"
@@ -1784,7 +1844,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/starlette-0.50.0.dist-info/licenses/LICENSE.md",
       "cache_relative_path": "starlette-0.50.0.dist-info/licenses/LICENSE.md",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/starlette-0.50.0.dist-info/licenses/LICENSE.md",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/starlette-0.50.0.dist-info/licenses/LICENSE.md",
       "bundle_target": "third-party-notices/python-wheel-starlette-license-md/LICENSE.md",
       "metadata_license_files": [
         "LICENSE.md"
@@ -1801,7 +1861,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/tqdm-4.70.1.dist-info/licenses/LICENCE",
       "cache_relative_path": "tqdm-4.70.1.dist-info/licenses/LICENCE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/tqdm-4.70.1.dist-info/licenses/LICENCE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/tqdm-4.70.1.dist-info/licenses/LICENCE",
       "bundle_target": "third-party-notices/python-wheel-tqdm-licence/LICENCE",
       "metadata_license_files": [
         "LICENCE"
@@ -1818,7 +1878,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/trio-0.34.0.dist-info/licenses/LICENSE",
       "cache_relative_path": "trio-0.34.0.dist-info/licenses/LICENSE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/trio-0.34.0.dist-info/licenses/LICENSE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/trio-0.34.0.dist-info/licenses/LICENSE",
       "bundle_target": "third-party-notices/python-wheel-trio-license/LICENSE",
       "metadata_license_files": [
         "LICENSE",
@@ -1837,7 +1897,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/trio-0.34.0.dist-info/licenses/LICENSE.APACHE2",
       "cache_relative_path": "trio-0.34.0.dist-info/licenses/LICENSE.APACHE2",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/trio-0.34.0.dist-info/licenses/LICENSE.APACHE2",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/trio-0.34.0.dist-info/licenses/LICENSE.APACHE2",
       "bundle_target": "third-party-notices/python-wheel-trio-license-apache2/LICENSE.APACHE2",
       "metadata_license_files": [
         "LICENSE",
@@ -1856,7 +1916,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/trio-0.34.0.dist-info/licenses/LICENSE.MIT",
       "cache_relative_path": "trio-0.34.0.dist-info/licenses/LICENSE.MIT",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/trio-0.34.0.dist-info/licenses/LICENSE.MIT",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/trio-0.34.0.dist-info/licenses/LICENSE.MIT",
       "bundle_target": "third-party-notices/python-wheel-trio-license-mit/LICENSE.MIT",
       "metadata_license_files": [
         "LICENSE",
@@ -1875,7 +1935,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/typing_extensions-4.16.0.dist-info/licenses/LICENSE",
       "cache_relative_path": "typing_extensions-4.16.0.dist-info/licenses/LICENSE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/typing_extensions-4.16.0.dist-info/licenses/LICENSE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/typing_extensions-4.16.0.dist-info/licenses/LICENSE",
       "bundle_target": "third-party-notices/python-wheel-typing-extensions-license/LICENSE",
       "metadata_license_files": [
         "LICENSE"
@@ -1892,7 +1952,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/typing_inspection-0.4.4.dist-info/licenses/LICENSE",
       "cache_relative_path": "typing_inspection-0.4.4.dist-info/licenses/LICENSE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/typing_inspection-0.4.4.dist-info/licenses/LICENSE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/typing_inspection-0.4.4.dist-info/licenses/LICENSE",
       "bundle_target": "third-party-notices/python-wheel-typing-inspection-license/LICENSE",
       "metadata_license_files": [
         "LICENSE"
@@ -1909,7 +1969,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/tzdata-2026.3.dist-info/licenses/LICENSE",
       "cache_relative_path": "tzdata-2026.3.dist-info/licenses/LICENSE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/tzdata-2026.3.dist-info/licenses/LICENSE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/tzdata-2026.3.dist-info/licenses/LICENSE",
       "bundle_target": "third-party-notices/python-wheel-tzdata-license/LICENSE",
       "metadata_license_files": [
         "LICENSE",
@@ -1927,7 +1987,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/tzdata-2026.3.dist-info/licenses/licenses/LICENSE_APACHE",
       "cache_relative_path": "tzdata-2026.3.dist-info/licenses/licenses/LICENSE_APACHE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/tzdata-2026.3.dist-info/licenses/licenses/LICENSE_APACHE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/tzdata-2026.3.dist-info/licenses/licenses/LICENSE_APACHE",
       "bundle_target": "third-party-notices/python-wheel-tzdata-licenses-license-apache/LICENSE_APACHE",
       "metadata_license_files": [
         "LICENSE",
@@ -1945,7 +2005,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/tzlocal-5.4.4.dist-info/licenses/LICENSE.txt",
       "cache_relative_path": "tzlocal-5.4.4.dist-info/licenses/LICENSE.txt",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/tzlocal-5.4.4.dist-info/licenses/LICENSE.txt",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/tzlocal-5.4.4.dist-info/licenses/LICENSE.txt",
       "bundle_target": "third-party-notices/python-wheel-tzlocal-license-txt/LICENSE.txt",
       "metadata_license_files": [
         "LICENSE.txt"
@@ -1962,7 +2022,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/urllib3-2.7.0.dist-info/licenses/LICENSE.txt",
       "cache_relative_path": "urllib3-2.7.0.dist-info/licenses/LICENSE.txt",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/urllib3-2.7.0.dist-info/licenses/LICENSE.txt",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/urllib3-2.7.0.dist-info/licenses/LICENSE.txt",
       "bundle_target": "third-party-notices/python-wheel-urllib3-license-txt/LICENSE.txt",
       "metadata_license_files": [
         "LICENSE.txt"
@@ -1979,7 +2039,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/uvicorn-0.40.0.dist-info/licenses/LICENSE.md",
       "cache_relative_path": "uvicorn-0.40.0.dist-info/licenses/LICENSE.md",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/uvicorn-0.40.0.dist-info/licenses/LICENSE.md",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/uvicorn-0.40.0.dist-info/licenses/LICENSE.md",
       "bundle_target": "third-party-notices/python-wheel-uvicorn-license-md/LICENSE.md",
       "metadata_license_files": [
         "LICENSE.md"
@@ -1996,7 +2056,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/websocket_client-1.9.2.dist-info/licenses/LICENSE",
       "cache_relative_path": "websocket_client-1.9.2.dist-info/licenses/LICENSE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/websocket_client-1.9.2.dist-info/licenses/LICENSE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/websocket_client-1.9.2.dist-info/licenses/LICENSE",
       "bundle_target": "third-party-notices/python-wheel-websocket-client-license/LICENSE",
       "metadata_license_files": [
         "LICENSE"
@@ -2013,7 +2073,7 @@
       "license_expr": "See included distribution license/notice text",
       "license_source_relative": "site-packages/wsproto-1.3.2.dist-info/licenses/LICENSE",
       "cache_relative_path": "wsproto-1.3.2.dist-info/licenses/LICENSE",
-      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages/wsproto-1.3.2.dist-info/licenses/LICENSE",
+      "notice_source": ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages/wsproto-1.3.2.dist-info/licenses/LICENSE",
       "bundle_target": "third-party-notices/python-wheel-wsproto-license/LICENSE",
       "metadata_license_files": [
         "LICENSE"

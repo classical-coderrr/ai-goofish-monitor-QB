@@ -100,10 +100,18 @@ def scraper_namespace():
     gate = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
                 and node.name == "_passes_product_keyword_rule")
     from src.keyword_exclusion import matching_excluded_keywords
+    from src.parsers import attach_product_description
     exclusion_gate = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
                           and node.name == "_passes_keyword_exclusion")
+
+    async def monitor_page(context, hidden_mode, task):
+        # 主分支统一通过采集窗口工厂建页；守卫测试只使用合成页面。
+        return await context.new_page()
+
     namespace = {"missing_product_keywords": missing_product_keywords, "log_time": Mock(),
-                 "matching_excluded_keywords": matching_excluded_keywords, "exclusion_settings": {}}
+                 "matching_excluded_keywords": matching_excluded_keywords, "exclusion_settings": {},
+                 "attach_product_description": attach_product_description,
+                 "_new_monitor_page": monitor_page, "hidden_headed_mode": False}
     exec(compile(ast.Module(body=[exclusion_gate], type_ignores=[]), "<scraper exclusion gate>", "exec"), namespace)
     exec(compile(ast.Module(body=[gate], type_ignores=[]), "<scraper keyword gate>", "exec"), namespace)
     return tree, namespace
