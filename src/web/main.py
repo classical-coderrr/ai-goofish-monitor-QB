@@ -35,6 +35,12 @@ from src.web.account_manager import router as account_router
 from src.web.bayes_api import router as bayes_router
 from src.web.mendao_query import router as mendao_query_router
 from src.web.dewu_comparison import router as comparison_router
+from src.web.result_cleaning import router as result_cleaning_router
+from src.web.duplicate_review import router as duplicate_review_router
+from src.web.product_organize_agent import router as product_organize_agent_router
+from src.web.product_cleaning import router as product_cleaning_router
+from src.web.data_tables import router as data_tables_router
+from src import duplicate_review_jobs
 from src import dewu_comparison
 from src.web.user_manager import router as user_router, groups_router
 from src.web.auth import is_multi_user_mode
@@ -195,6 +201,7 @@ async def lifespan(app: FastAPI):
         try:
             yield
         finally:
+            await duplicate_review_jobs.shutdown()
             await dewu_comparison.shutdown()
             await shutdown_recognition()
             await shutdown_workflows()
@@ -229,6 +236,7 @@ async def lifespan(app: FastAPI):
     try:
         yield
     finally:
+        await duplicate_review_jobs.shutdown()
         await dewu_comparison.shutdown()
         await shutdown_recognition()
         await shutdown_workflows()
@@ -256,6 +264,7 @@ async def stop_task_process(task_id: int):
 
 
 app = FastAPI(title="咸鱼公开内容查看智能处理程序", lifespan=lifespan)
+app.state.result_cleaning_scheduler = scheduler
 
 # 挂载静态文件（无需认证，因为登录页面和主页都需要访问）
 _portable_paths = get_portable_runtime_paths()
@@ -541,6 +550,11 @@ app.include_router(account_router)
 app.include_router(bayes_router)
 app.include_router(mendao_query_router)
 app.include_router(comparison_router)
+app.include_router(result_cleaning_router)
+app.include_router(duplicate_review_router)
+app.include_router(product_organize_agent_router)
+app.include_router(product_cleaning_router)
+app.include_router(data_tables_router)
 app.include_router(user_router)
 app.include_router(groups_router)
 app.include_router(launcher_pairing_router)

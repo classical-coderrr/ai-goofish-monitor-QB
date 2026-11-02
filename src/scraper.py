@@ -35,6 +35,7 @@ from src.config import (
     STORAGE_BACKEND,
 )
 from src.parsers import (
+    attach_product_description,
     _parse_search_results_json,
     _parse_user_items_data,
     calculate_reputation_from_ratings,
@@ -3004,6 +3005,7 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                             if "FAIL_SYS_USER_VALIDATE" in str(detail.get("ret", [])):
                                 raise PrefilterRiskControl("FAIL_SYS_USER_VALIDATE")
                             item_do = await safe_get(detail, "data", "itemDO", default={})
+                            attach_product_description(item, item_do)
                             if not _passes_product_keyword_rule(keyword, item, item_do, task_name):
                                 raise PrefilterItemRejected()
                             if not _passes_keyword_exclusion(exclusion_settings, item, item_do, task_name):
@@ -3208,6 +3210,7 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
 
                             # 解析商品详情数据并更新 item_data
                             item_do = await safe_get(detail_json, 'data', 'itemDO', default={})
+                            attach_product_description(item_data, item_do)
                             if not _passes_product_keyword_rule(keyword, item_data, item_do, task_name):
                                 if current_account_name and state_file_path:
                                     cookie_fingerprint = await refresh_account_cookies(

@@ -394,13 +394,13 @@ class PortableBundleTests(unittest.TestCase):
         self.assertTrue(parsed["notice_complete"])
         source_inventory = json.loads((ROOT / "scripts/portable/third-party-notices/inventory.json").read_text(encoding="utf-8"))
         wheel_entries = [item for item in source_inventory["components"] if item.get("component", "").startswith("python-wheel-")]
-        self.assertEqual(len(wheel_entries), 93)
+        self.assertEqual(len(wheel_entries), 96)
         self.assertNotIn("python-locked-wheels", {item["component"] for item in source_inventory["components"]})
         self.assertNotIn("python-locked-wheels", {item["component"] for item in parsed["components"] if item["is_gap"]})
 
-        site_packages = ROOT / ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages"
+        site_packages = ROOT / ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages"
         cache_paths = [item["cache_relative_path"] for item in wheel_entries]
-        self.assertEqual(len(set(cache_paths)), 93)
+        self.assertEqual(len(set(cache_paths)), 96)
         planned_by_destination = {item.destination: item for item in files}
         pins = {
             re.sub(r"[-_.]+", "-", match.group(1)).lower(): match.group(2)
@@ -432,14 +432,22 @@ class PortableBundleTests(unittest.TestCase):
             self.assertEqual(entry["version"], pins[normalized_name])
             wheel_versions[normalized_name] = entry["version"]
 
-        self.assertEqual(len(wheel_versions), 60)
-        self.assertEqual(wheel_versions, pins)
+        self.assertEqual(len(wheel_versions), 62)
+        self.assertEqual(wheel_versions, {name: version for name, version in pins.items() if name != "jieba"})
+        jieba_notice = next(item for item in source_inventory["components"] if item["component"] == "python-jieba-license")
+        self.assertEqual(jieba_notice["version"], pins["jieba"])
+        self.assertEqual(hashlib.sha256((ROOT / jieba_notice["notice_source"]).read_bytes()).hexdigest(), jieba_notice["evidence_sha256"])
+        self.assertIn("third-party-notices/python-jieba-license/jieba-0.42.1-MIT.txt", paths)
         for dist_info in site_packages.glob("*.dist-info"):
             metadata_text = (dist_info / "METADATA").read_text(encoding="utf-8")
             distribution = re.search(r"^Name: (.+)$", metadata_text, re.MULTILINE).group(1)
             version = re.search(r"^Version: (.+)$", metadata_text, re.MULTILINE).group(1)
             normalized_name = re.sub(r"[-_.]+", "-", distribution).lower()
             self.assertEqual(version, pins[normalized_name])
+            if normalized_name == "jieba":
+                # 固定源码包未附许可文件，由上方已核对版本和散列的官方 MIT 原文覆盖。
+                self.assertFalse(any(entry["distribution"] == distribution for entry in wheel_entries))
+                continue
             records = [entry for entry in wheel_entries if entry["distribution"] == distribution]
             self.assertTrue(records, distribution)
             expected_refs = re.findall(r"^License-File: (.+)$", metadata_text, re.MULTILINE)
@@ -447,7 +455,7 @@ class PortableBundleTests(unittest.TestCase):
             for reference in expected_refs:
                 self.assertTrue((dist_info / "licenses" / reference).is_file() or (dist_info / reference).is_file(), f"{distribution}: {reference}")
         copied_wheel_notices = {path for path in paths if path.startswith("third-party-notices/python-wheel-")}
-        self.assertEqual(len(copied_wheel_notices), 93)
+        self.assertEqual(len(copied_wheel_notices), 96)
         self.assertEqual(copied_wheel_notices, {entry["bundle_target"] for entry in wheel_entries})
         unresolved = {item["component"] for item in parsed["components"] if item["is_gap"]}
         self.assertNotIn("avalonia-ui", unresolved)
@@ -484,6 +492,26 @@ class PortableBundleTests(unittest.TestCase):
                         r'cookie\s*=', r'authorization\s*:\s*bearer\s+[A-Za-z0-9._~-]{16,}', r'localhost|127\.0\.0\.1'):
             self.assertNotRegex(html, pattern)
 
+    def test_jieba_source_license_copy_checks_pinned_identity_and_bytes(self):
+        source_inventory = json.loads((ROOT / "scripts/portable/third-party-notices/inventory.json").read_text(encoding="utf-8"))
+        row = next(item for item in source_inventory["components"] if item["component"] == "python-jieba-license")
+        # 完整清单由独立 contract 测试验证，此处只隔离测试仓库内许可文件的复制关口。
+        candidate = {"format_version": 1, "components": [row]}
+        with patch.object(builder, "_load_json", return_value=candidate), \
+             patch.object(builder, "_validate_required_notice_components"):
+            files = builder._notice_files()
+        notice = next(item for item in files if item.destination.endswith("jieba-0.42.1-MIT.txt"))
+        self.assertEqual(notice.sha256, hashlib.sha256((ROOT / row["notice_source"]).read_bytes()).hexdigest())
+        parsed = json.loads(next(item for item in files if item.destination.endswith("inventory.json")).content)
+        self.assertEqual(parsed["components"][0]["source_sha256"], row["source_sha256"])
+        for field, invalid in (("version", "0.42.0"), ("evidence_sha256", "0" * 64),
+                               ("notice_source", "scripts/portable/third-party-notices/another.txt")):
+            with self.subTest(field=field), patch.object(builder, "_load_json", return_value={
+                "format_version": 1, "components": [{**row, field: invalid}]
+            }), patch.object(builder, "_validate_required_notice_components"):
+                with self.assertRaises(builder.BundleError):
+                    builder._notice_files()
+
     def test_any_unresolved_notice_prevents_complete_inventory(self):
         source_inventory = json.loads((ROOT / "scripts/portable/third-party-notices/inventory.json").read_text(encoding="utf-8"))
         candidate = json.loads(json.dumps(source_inventory))
@@ -498,6 +526,7 @@ class PortableBundleTests(unittest.TestCase):
         inventory_path = ROOT / "scripts/portable/third-party-notices/inventory.json"
         source_inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         for removed in (
+            {"python-jieba-license"},
             {"chromium"},
             {"chromium-onnxruntime-headers"},
             {"chromium", "chromium-onnxruntime-headers"},
@@ -559,6 +588,9 @@ class PortableBundleTests(unittest.TestCase):
     def test_repository_notice_source_is_pinned_to_component_version_and_hash(self):
         source_inventory = json.loads((ROOT / "scripts/portable/third-party-notices/inventory.json").read_text(encoding="utf-8"))
         cases = (
+            ("python-jieba-license", "version", "0.42.0"),
+            ("python-jieba-license", "notice_source", "scripts/portable/third-party-notices/another.txt"),
+            ("python-jieba-license", "evidence_sha256", "0" * 64),
             ("avalonia-ui", "version", "12.1.3"),
             ("avalonia-ui", "notice_source", "scripts/portable/third-party-notices/another.txt"),
             ("avalonia-ui", "evidence_sha256", "0" * 64),

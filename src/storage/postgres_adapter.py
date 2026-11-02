@@ -941,7 +941,7 @@ class PostgresAdapter(StorageInterface):
             existing = session.query(Task).filter(
                 Task.task_name == task_name,
                 Task.owner_id == task_data.get('owner_id')
-            ).first()
+            ).with_for_update().first()
             
             if existing:
                 if "filters" in task_data:
@@ -1117,6 +1117,11 @@ class PostgresAdapter(StorageInterface):
             result = query.with_for_update().first()
             if result is None:
                 return False
+            # 人工复核随结果保留；图文或规格变化由清洗指纹判定是否需重审。
+            for review_key in ("_result_cleaning_review", "_duplicate_review"):
+                saved_review = (result.product_info or {}).get(review_key)
+                if saved_review is not None:
+                    payload["product_info"][review_key] = saved_review
             for key in ("product_info", "seller_info", "ai_analysis", "ml_precalc", "recommendation_score", "is_recommended"):
                 setattr(result, key, payload[key])
             session.flush()
@@ -2144,7 +2149,8 @@ class PostgresAdapter(StorageInterface):
         """获取用户的通知配置列表"""
         with self.get_session() as session:
             configs = session.query(UserNotificationConfig).filter(
-                UserNotificationConfig.user_id == user_id
+                UserNotificationConfig.user_id == user_id,
+                UserNotificationConfig.channel_type != "result_cleaning_internal",
             ).all()
             result = []
             for c in configs:
@@ -2161,6 +2167,8 @@ class PostgresAdapter(StorageInterface):
     
     def save_user_notification_config(self, user_id: str, config_data: Dict[str, Any]) -> Dict[str, Any]:
         """保存用户通知配置"""
+        if config_data.get("channel_type") == "result_cleaning_internal":
+            raise ValueError("内部报表状态不能作为通知渠道配置")
         with self.get_session() as session:
             config_data['user_id'] = user_id
             
@@ -2176,7 +2184,8 @@ class PostgresAdapter(StorageInterface):
             if config_id:
                 existing = session.query(UserNotificationConfig).filter(
                     UserNotificationConfig.id == config_id,
-                    UserNotificationConfig.user_id == user_id
+                    UserNotificationConfig.user_id == user_id,
+                    UserNotificationConfig.channel_type != "result_cleaning_internal",
                 ).first()
                 if existing:
                     for key, value in config_data.items():
@@ -2209,7 +2218,8 @@ class PostgresAdapter(StorageInterface):
         with self.get_session() as session:
             count = session.query(UserNotificationConfig).filter(
                 UserNotificationConfig.id == config_id,
-                UserNotificationConfig.user_id == user_id
+                UserNotificationConfig.user_id == user_id,
+                UserNotificationConfig.channel_type != "result_cleaning_internal",
             ).delete()
             return count > 0
     

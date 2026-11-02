@@ -4,3 +4,7 @@
 scripts/portable/third-party-notices/avalonia-MIT.txt -text
 scripts/portable/third-party-notices/chromium-143-r1200-credits.html -text
 scripts/portable/third-party-notices/onnxruntime-headers-v1.23.0-MIT.txt -text
+scripts/portable/third-party-notices/jieba-0.42.1-MIT.txt -text
+
+# 便携环境目录身份包含依赖锁的字节校验值，Windows 检出也须保持 LF。
+scripts/portable/requirements-python.lock.txt text eol=lf

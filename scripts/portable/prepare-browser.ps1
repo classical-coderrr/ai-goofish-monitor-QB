@@ -67,7 +67,7 @@ try {
     $repositoryRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
     $lockPath = Join-Path $PSScriptRoot 'browser-runtime.lock.json'
     $verifierPath = Join-Path $PSScriptRoot 'verify-browser-runtime.py'
-    $pythonRoot = Join-Path $repositoryRoot '.tmp\dependencies\portable-python\python-3.13.15-e67c6b779c81-windows-x64'
+    $pythonRoot = Join-Path $repositoryRoot '.tmp\dependencies\portable-python\python-3.13.15-bc74ccd9cc42-windows-x64'
     $pythonExecutable = Join-Path $pythonRoot 'python.exe'
     $lock = Get-Content -Raw -Encoding UTF8 -LiteralPath $lockPath | ConvertFrom-Json
     if ($lock.schema_version -ne 1 -or $lock.component -ne 'browser-runtime' -or $lock.platform -ne 'win64' -or $lock.verification -ne 'playwright_cdn_https_local_sha256') {

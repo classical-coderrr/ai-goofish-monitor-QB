@@ -14,6 +14,7 @@ var templates = {
             <section id="results-section" class="content-section">
                 <div class="section-header">
                     <h2>结果查看</h2>
+                    <div class="cleaning-toolbar"><a href="#product-cleaning" class="control-button">商品清理</a></div>
                 </div>
                 <div class="results-filter-bar">
                     <div class="results-filter-primary">

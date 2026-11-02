@@ -65,6 +65,12 @@ docs/
 !/docs/MENDAO_QUERY_DEMO.md
 !/docs/DEWU_COMPARISON.md
 !/docs/LOGGING.md
+!/docs/RESULT_CLEANING.md
+!/docs/DUPLICATE_REVIEW.md
+!/docs/DATA_TABLES.md
+!/docs/PRODUCT_ORGANIZE.md
+!/docs/PRODUCT_ORGANIZE_AGENT.md
+!/docs/PRODUCT_CLEANING.md
 
 
 # 忽略gitignore和dockerignore文件本身

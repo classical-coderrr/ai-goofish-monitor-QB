@@ -10,6 +10,13 @@ from src.logging_config import get_logger
 _detail_logger = get_logger(__name__, service="collector")
 
 
+def attach_product_description(item: dict, item_do: dict) -> None:
+    """仅保存本次已取得的详情描述，不增加详情请求。"""
+    description = item_do.get("desc") if isinstance(item_do, dict) else None
+    if isinstance(description, str):
+        item["商品描述"] = description
+
+
 def _time_diagnostic_value(value):
     """只记录有界的时间标量，不转储接口载荷或复杂对象。"""
     if value is None or isinstance(value, (str, int, float, bool)):

@@ -82,6 +82,7 @@ PAGE_CATEGORY_MAP = {
     "results": "results",
     "article-recognition": "results",
     "manual-processing": "results",
+    "data-tables": "results",
     "logs": "results",
     "accounts": "accounts",
     "notifications": "notify",

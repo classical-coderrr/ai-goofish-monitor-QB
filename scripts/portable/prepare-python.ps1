@@ -259,6 +259,8 @@ try {
             '--target', (Join-Path $extractingRoot 'site-packages'),
             '--require-hashes',
             '--only-binary', ':all:',
+            '--no-binary', 'jieba',
+            '--build-constraints', (Join-Path $PSScriptRoot 'requirements-build.in'),
             '-r', $requirementsPath
         )
         if ($Offline) {

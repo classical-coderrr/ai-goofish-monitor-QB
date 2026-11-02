@@ -331,10 +331,9 @@ async def _update_storage_task_running_status(
     process_pid: Optional[int] = None,
 ) -> None:
     storage = get_storage()
-    task = storage.get_task_by_name(task_name, owner_id=owner_id)
-    if not task:
+    if not storage.get_task_by_name(task_name, owner_id=owner_id):
         return
-    task["is_running"] = bool(is_running)
+    task = {"task_name": task_name, "is_running": bool(is_running)}
     if process_pid is not None:
         task["process_pid"] = int(process_pid)
     elif not is_running:

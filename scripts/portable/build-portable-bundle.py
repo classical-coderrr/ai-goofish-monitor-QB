@@ -51,6 +51,8 @@ _LAYOUT_PATH = Path(__file__).with_name("portable-bundle-layout.json")
 _MIN_FREE_BYTES = 10 * 1024**3
 _MIN_FREE_RATIO = 0.05
 _REVIEWED_REPOSITORY_NOTICE_SOURCES = {
+    ("python-jieba-license", "0.42.1", "scripts/portable/third-party-notices/jieba-0.42.1-MIT.txt"):
+        "522d429662141688e69562df3ef47acb29ed1a3d28147e1c643420740e4e94cc",
     ("avalonia-ui", "12.1.2", "scripts/portable/third-party-notices/avalonia-MIT.txt"):
         "213814d306090074d234d760239ff0f67eb9b8d20eefb4d5631bb39dbe0b769b",
     ("chromium", "143 / r1200", "scripts/portable/third-party-notices/chromium-143-r1200-credits.html"):
@@ -59,7 +61,7 @@ _REVIEWED_REPOSITORY_NOTICE_SOURCES = {
         "2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c",
 }
 _PYTHON_SITE_PACKAGES = (
-    ".tmp/dependencies/portable-python/python-3.13.15-e67c6b779c81-windows-x64/site-packages"
+    ".tmp/dependencies/portable-python/python-3.13.15-bc74ccd9cc42-windows-x64/site-packages"
 )
 _NOTICE_FILE_NAME = re.compile(r"(?i)(license|licence|notice|copying|copyright|patent)")
 _RELEASE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
@@ -409,10 +411,10 @@ def _validate_required_notice_components(components: Any) -> None:
                 notice_sources[relative] = (candidate, dist_info, declared_license_files)
     except OSError as exc:
         raise BundleError("locked Python notice sources could not be enumerated") from exc
-    if set(metadata_by_distribution) != set(locked) or len(metadata_by_distribution) != 60:
-        raise BundleError("Python runtime distributions differ from the locked 60 distributions")
+    if set(metadata_by_distribution) != set(locked) or len(metadata_by_distribution) != 63:
+        raise BundleError("Python runtime distributions differ from the locked 63 distributions")
     if len(notice_sources) != EXPECTED_WHEEL_NOTICE_COUNT:
-        raise BundleError("Python runtime does not contain the locked 93 wheel notice files")
+        raise BundleError("Python runtime does not contain the locked 96 wheel notice files")
     try:
         validate_notice_inventory(inventory, lock_path, allow_incomplete_preview=True)
     except ValueError as exc:
@@ -471,7 +473,7 @@ def _notice_files() -> list[PlannedFile]:
         for key in ("license_source_relative", "upstream_source", "upstream_revision", "package_metadata_source",
                     "evidence_bytes", "evidence_extraction", "browser_runtime_lock", "browser_executable_sha256",
                     "chromium_component_metadata", "empty_credit_entry_note", "distribution", "cache_relative_path",
-                    "bundle_target", "metadata_license_files"):
+                    "bundle_target", "metadata_license_files", "source_url", "source_sha256", "evidence_normalization"):
             if key in entry:
                 public[key] = entry[key]
         if not entry["is_gap"]:
@@ -542,7 +544,7 @@ def plan_bundle(release_id: str, source_root: Path = _ROOT, launcher_root: Path 
     if layout.get("format_version") != 1 or layout.get("platform") != "windows-x64" or layout.get("release_status") != "preview-integration":
         raise BundleError("bundle layout contract is unsupported")
     dependency_root = _ROOT / ".tmp" / "dependencies"
-    python_root = dependency_root / "portable-python" / "python-3.13.15-e67c6b779c81-windows-x64"
+    python_root = dependency_root / "portable-python" / "python-3.13.15-bc74ccd9cc42-windows-x64"
     browser_root = dependency_root / "portable-browser" / "chromium-1.57.0-r1200-4b4d412c65ff-win64"
     postgres_root = dependency_root / "portable-pg" / "postgresql-17.11-3-windows-x64"
     if launcher_root is None or launcher_inventory is None:

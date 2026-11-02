@@ -17,6 +17,16 @@ class StorageInterface(ABC):
     """
     
     # ============== 用户管理 ==============
+
+    def get_result_cleaning_state(self, owner_id: str) -> Dict[str, Any]:
+        """读取当前用户的清洗规则与发送记录，不回退到其他用户。"""
+        from .result_cleaning_state import access
+        return access(self, owner_id)
+
+    def mutate_result_cleaning_state(self, owner_id: str, update) -> Dict[str, Any]:
+        """在本地文件锁或数据库事务锁内合并清洗状态。"""
+        from .result_cleaning_state import access
+        return access(self, owner_id, update)
     
     @abstractmethod
     def get_user_by_id(self, user_id: str) -> Optional[Dict[str, Any]]:
