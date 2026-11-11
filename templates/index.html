@@ -15,6 +15,7 @@
     <link rel="stylesheet" href="/static/css/data_tables.css?v=20261020-1">
     <link rel="stylesheet" href="/static/css/bayes_visual.css">
     <link rel="stylesheet" href="/static/css/prompt_workflow.css?v=20261008-clarification-1">
+    <link rel="stylesheet" href="/static/css/dify_delivery.css?v=20261106-1">
     <!-- SweetAlert2 -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css">
     <style>
@@ -504,6 +505,7 @@
                         </a>
                     </li>
                     <li><a href="#results" class="nav-link">结果查看</a></li>
+                    <li><a href="#excel-tasks" class="nav-link">Excel任务</a></li>
                     <li><a href="#data-tables" class="nav-link">数据表中心</a></li>
                     <li><a href="#article-recognition" class="nav-link">识别货号</a></li>
                     <li><a href="#manual-processing" class="nav-link">人工处理</a></li>
@@ -852,6 +854,15 @@
                             <span>继续做AI推荐分析</span>
                         </label>
                         <p class="form-hint">开启后分析筛选剩余商品；关闭后只保存候选，不进行推荐分析或自动推荐通知。</p>
+                    </div>
+                    <div class="form-group">
+                        <label class="tag-toggle"><input type="checkbox" id="edit-workflow-enabled"><span>自动交给 Dify 筛选</span></label>
+                        <label for="edit-workflow-id">单商品工作流</label>
+                        <select id="edit-workflow-id" class="styled-select"><option value="">未绑定</option></select>
+                        <p id="edit-workflow-status" class="form-hint"></p>
+                        <a id="edit-workflow-link" target="_blank" rel="noopener" hidden>在 Dify 编辑提示词</a>
+                        <button id="edit-workflow-retry" type="button" class="control-button">检查并启动环境</button>
+                        <p class="form-hint">开启后由工作流替代本任务的AI推荐。提示词在 Dify 开始节点编辑并发布；完成后在 Dify“结果导出”下载整轮表格。</p>
                     </div>
                     <div class="form-group">
                         <label for="edit-new-publish-option">新发布时间</label>
@@ -1282,7 +1293,7 @@
 
 
     <script src="/static/js/modules/app_state.js"></script>
-    <script src="/static/js/modules/templates.js?v=20261102-cleaning-1"></script>
+    <script src="/static/js/modules/templates.js?v=20261111-excel-tasks-1"></script>
     <script src="/static/js/modules/dewu_comparison_view.js?v=20261018-auto-1"></script>
     <script src="/static/js/modules/result_cleaning_view.js?v=20261021-organize-1"></script>
     <script src="/static/js/modules/duplicate_review_view.js?v=20261021-agent-2"></script>
@@ -1314,12 +1325,13 @@
     <script src="/static/js/modules/notifications_view.js?v=20261019-browser-window-2"></script>
     <script src="/static/js/modules/settings_view.js?v=20261019-browser-window-2"></script>
     <script src="/static/js/modules/bayes_visual_manager.js"></script>
-    <script src="/static/js/modules/app_interactions.js?v=20261019-keyword-exclusion-1"></script>
-    <script src="/static/js/modules/navigation.js?v=20261022-unified-1"></script>
+    <script src="/static/js/modules/dify_delivery.js?v=20261111-excel-tasks-1"></script>
+    <script src="/static/js/modules/app_interactions.js?v=20261106-dify-delivery-1"></script>
+    <script src="/static/js/modules/navigation.js?v=20261111-excel-tasks-1"></script>
     <script src="/static/js/modules/prompt_workflow.js?v=20261008-clarification-1"></script>
     <script src="/static/js/score_modal.js"></script>
     <script src="/static/js/bayes_init.js"></script>
-    <script src="/static/js/main.js"></script>
+    <script src="/static/js/main.js?v=20261106-dify-delivery-1"></script>
 </body>
 
 </html>

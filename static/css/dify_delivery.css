@@ -1,0 +1,11 @@
+.dify-delivery-panel { margin: 0 0 24px; padding: 20px; border: 1px solid #dbe4ee; border-radius: 12px; background: #f8fafc; }
+.dify-delivery-panel h3 { margin: 0 0 8px; font-size: 17px; }
+.dify-delivery-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; margin-top: 14px; }
+.dify-delivery-card { min-width: 0; padding: 16px; background: #fff; border: 1px solid #e2e8f0; border-radius: 9px; }
+.dify-delivery-title { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+.dify-delivery-title span, .dify-delivery-download span { font-size: 12px; color: #64748b; }
+.dify-delivery-progress { margin: 10px 0; color: #475569; font-size: 13px; }
+.dify-delivery-counts { display: flex; flex-wrap: wrap; gap: 18px; color: #334155; }
+.dify-delivery-counts b { margin-left: 4px; font-size: 19px; }
+.dify-delivery-download { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 14px; }
+.dify-delivery-error { color: #b45309; overflow-wrap: anywhere; }

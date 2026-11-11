@@ -660,7 +660,7 @@ async function submitBayesBatchFeedback(payload, options = {}) {
     }
 }
 
-async function fetchResultContent(filename, recommendedOnly, taskName, keyword, aiCriteria, sortBy, sortOrder, manualKeyword, minProfit = null, salesMinimums = {}) {
+async function fetchResultContent(filename, recommendedOnly, taskName, keyword, aiCriteria, sortBy, sortOrder, manualKeyword, minProfit = null, salesMinimums = {}, workflowView = null) {
     try {
         const params = new URLSearchParams({
             page: 1,
@@ -673,6 +673,7 @@ async function fetchResultContent(filename, recommendedOnly, taskName, keyword, 
             sort_order: sortOrder,
             manual_keyword: manualKeyword || ''
         });
+        params.set('workflow_view', workflowView || document.getElementById('workflow-results-view')?.value || 'active');
         if (minProfit !== null) params.set('min_profit', minProfit);
         for (const day of [7, 30, 60]) {
             const minimum = salesMinimums[`min_sales_${day}`];

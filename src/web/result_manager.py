@@ -88,10 +88,14 @@ def _decorate_record(record: Dict[str, Any], task: Dict[str, Any]) -> Dict[str, 
     if "AI分析" not in normalized and "ai_analysis" in normalized:
         normalized["AI分析"] = normalized.get("ai_analysis")
     normalized["_image_prefilter_required"] = task.get("image_prefilter_enabled") is True
+    normalized["_workflow_bound"] = bool((task.get("workflow_binding") or {}).get("enabled"))
     return normalized
 
 
 def _matches_filters(record: Dict[str, Any], filters) -> bool:
+    from src.dify_mardi.stream_state import matches_view
+    if not matches_view(record, getattr(filters, "workflow_view", "active"), record.get("_workflow_bound", False)):
+        return False
     if isinstance(record, dict) and record.get("_image_prefilter_required") is True:
         analysis = record.get("ai_analysis") or record.get("AI分析") or {}
         prefilter = analysis.get("image_prefilter") if isinstance(analysis, dict) else None
@@ -585,7 +589,9 @@ async def delete_results_batch(payload: DeleteResultsBatchRequest, request: Requ
         for task in target_tasks:
             task_name = task.get("task_name")
             if item_ids:
-                deleted_count = storage.delete_results(task_name, owner_id=owner_id, item_ids=item_ids)
+                records = [_decorate_record(record, task) for record in storage.get_results(task_name, owner_id=owner_id, limit=50000, offset=0)]
+                visible_ids = [value for record in records if (value := _extract_item_id(record)) in item_ids and _matches_filters(record, filters)]
+                deleted_count = storage.delete_results(task_name, owner_id=owner_id, item_ids=visible_ids) if visible_ids else 0
             else:
                 records = storage.get_results(task_name, owner_id=owner_id, limit=50000, offset=0)
                 records = [_decorate_record(record, task) for record in records]
@@ -662,8 +668,11 @@ async def get_result_file_content(
     min_sales_7: str = None,
     min_sales_30: str = None,
     min_sales_60: str = None,
+    workflow_view: str = "active",
 ):
     """读取结果内容，支持分页、筛选和排序"""
+    if workflow_view not in {"active", "archived", "all"}:
+        raise HTTPException(status_code=422, detail="工作流查看范围无效")
     if min_profit is not None:
         try:
             value = Decimal(min_profit)
@@ -741,6 +750,7 @@ async def get_result_file_content(
 
     class _Filters:
         def __init__(self):
+            self.workflow_view = workflow_view
             self.recommended_only = recommended_only
             self.task_name = task_name
             self.keyword = keyword

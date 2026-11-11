@@ -1,5 +1,12 @@
 // --- 各部分的模板 ---
 var templates = {
+    'excel-tasks': () => `
+            <section id="excel-tasks-section" class="content-section">
+                <div class="section-header"><h2>Excel任务</h2></div>
+                <div id="workflow-delivery-panel" class="dify-delivery-panel" aria-live="polite">
+                    <p class="form-hint">正在加载筛选进度与 Excel 报表...</p>
+                </div>
+            </section>`,
     tasks: () => `
             <section id="tasks-section" class="content-section">
                 <div class="section-header">
@@ -23,6 +30,10 @@ var templates = {
                             <select id="result-file-selector">
                                 <option value="">正在加载...</option>
                             </select>
+                        </div>
+                        <div class="filter-group results-manual-group">
+                            <div class="filter-label">工作流结果</div>
+                            <select id="workflow-results-view"><option value="active">待处理 / 待复核</option><option value="archived">已归档</option><option value="all">全部历史</option></select>
                         </div>
                         <div class="filter-group results-manual-group">
                             <div class="filter-label">手动筛选</div>

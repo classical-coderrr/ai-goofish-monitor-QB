@@ -10,6 +10,7 @@ document.addEventListener('DOMContentLoaded', function () {
     if (typeof initNavigation === 'function') {
         initNavigation(mainContent);
     }
+    if (typeof DifyDelivery !== 'undefined') DifyDelivery.init();
 
     // 检查用户角色，控制用户管理菜单可见性
     if (typeof checkUserRoleAndShowMenu === 'function') {

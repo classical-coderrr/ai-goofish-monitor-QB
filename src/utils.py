@@ -249,6 +249,7 @@ async def save_to_jsonl(
     keyword: str,
     return_meta: bool = False,
     update_existing: bool = False,
+    workflow_ready: bool = False,
 ):
     """保存完整商品记录，优先走存储层，必要时回退jsonl。"""
     meta = {
@@ -260,6 +261,8 @@ async def save_to_jsonl(
         "backend": "none",
     }
     owner_id = str(os.getenv("GOOFISH_OWNER_ID", "")).strip()
+    if os.environ.get("GOOFISH_WORKFLOW_SESSION_ID"):
+        data_record = {**data_record, "_workflow_ready": workflow_ready}
     task_name = str(os.getenv("GOOFISH_TASK_NAME", "")).strip() or keyword
 
     if owner_id:

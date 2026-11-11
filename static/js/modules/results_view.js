@@ -49,7 +49,7 @@ async function fetchAndRenderResults(options = {}) {
     let dataForDisplay = null;
     try {
         // 使用所有筛选条件获取结果，但如果是查看所有结果或切换结果文件，则获取所有结果以更新筛选选项
-        dataForFilters = await fetchResultContent(selectedFile, false, 'all', 'all', 'all', 'crawl_time', 'desc');
+        dataForFilters = await fetchResultContent(selectedFile, false, 'all', 'all', 'all', 'crawl_time', 'desc', '', null, {}, 'all');
         dataForDisplay = await fetchResultContent(selectedFile, recommendedOnly, taskName, keyword, aiCriteria, sortBy, sortOrder, manualKeyword,
             typeof dewuFilterState !== 'undefined' ? dewuFilterState.minimum : null,
             typeof dewuSalesParams === 'function' ? dewuSalesParams() : {});
@@ -94,6 +94,7 @@ async function fetchAndRenderResults(options = {}) {
     const signature = JSON.stringify({
         file: selectedFile,
         recommendedOnly,
+        workflowView: document.getElementById('workflow-results-view')?.value || 'active',
         taskName,
         keyword,
         aiCriteria,
@@ -114,6 +115,7 @@ async function fetchAndRenderResults(options = {}) {
 }
 
 async function initializeResultsView() {
+    document.getElementById('workflow-results-view')?.addEventListener('change', () => fetchAndRenderResults({force:true}));
     if (typeof initializeDewuResults === 'function') initializeDewuResults();
     const selector = document.getElementById('result-file-selector');
     const checkbox = document.getElementById('recommended-only-checkbox');
@@ -366,6 +368,7 @@ async function initializeResultsView() {
                     keyword: keyword,
                     ai_criteria: aiCriteria,
                     manual_keyword: manualKeyword || null,
+                    workflow_view: document.getElementById('workflow-results-view')?.value || 'active',
                     min_profit: typeof dewuFilterState !== 'undefined' ? dewuFilterState.minimum : null,
                     ...(typeof dewuSalesParams === 'function' ? dewuSalesParams() : {})
                 },

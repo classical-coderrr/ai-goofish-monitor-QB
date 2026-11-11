@@ -73,6 +73,9 @@ function getSectionIdFromLink(link) {
 }
 
 function canAccessSection(sectionId) {
+    if (sectionId === 'excel-tasks') {
+        return canAccessSection('tasks') || canAccessSection('results');
+    }
     if (sectionId === 'article-recognition' || sectionId === 'manual-processing' || sectionId === 'result-cleaning' || sectionId === 'duplicate-review' || sectionId === 'duplicate-review-legacy' || sectionId === 'product-cleaning' || sectionId === 'legacy-cleaning' || sectionId === 'legacy-organize' || sectionId === 'data-tables') {
         return canAccessSection('results');
     }
@@ -197,6 +200,8 @@ async function navigateTo(hash) {
             });
         }
 
+        if (typeof DifyDelivery !== 'undefined') DifyDelivery.mount();
+
 
         if (sectionId === 'tasks') {
             const container = document.getElementById('tasks-table-container');
@@ -210,6 +215,8 @@ async function navigateTo(hash) {
             };
             await refreshTasks();
             taskRefreshInterval = setInterval(refreshTasks, 5000);
+        } else if (sectionId === 'excel-tasks') {
+            if (typeof DifyDelivery !== 'undefined') await DifyDelivery.refresh();
         } else if (sectionId === 'prompt-workflow') {
             await initializePromptWorkflowView();
         } else if (sectionId === 'results') {

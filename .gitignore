@@ -71,6 +71,11 @@ docs/
 !/docs/PRODUCT_ORGANIZE.md
 !/docs/PRODUCT_ORGANIZE_AGENT.md
 !/docs/PRODUCT_CLEANING.md
+!/docs/DIFY_MARDI.md
+!/docs/DIFY_CONTINUOUS.md
+!/docs/dify/
+/docs/dify/*
+!/docs/dify/单商品自动筛选模板.yml
 
 
 # 忽略gitignore和dockerignore文件本身

@@ -13,6 +13,7 @@ from src.keyword_exclusion import KeywordExclusionSettings, KeywordExclusionTask
 
 
 class Task(KeywordExclusionTaskSettings, VisualFilterSettings):
+    workflow_binding: Optional[dict] = None
     task_name: str
     stable_task_id: Optional[str] = None
     order: Optional[int] = None

@@ -1060,6 +1060,8 @@ class PostgresAdapter(StorageInterface):
             product_info = dict(product_info)
         if item_id and not str(product_info.get("商品ID") or "").strip():
             product_info["商品ID"] = item_id
+        from src.dify_mardi.stream_state import stamp
+        product_info = stamp(product_info, owner_id, task_id, result_data.get("_workflow_ready", False))
 
         seller_info = result_data.get("卖家信息")
         if not isinstance(seller_info, dict):
@@ -1122,6 +1124,8 @@ class PostgresAdapter(StorageInterface):
                 saved_review = (result.product_info or {}).get(review_key)
                 if saved_review is not None:
                     payload["product_info"][review_key] = saved_review
+            from src.dify_mardi.stream_state import preserve
+            preserve(result.product_info or {}, payload["product_info"])
             for key in ("product_info", "seller_info", "ai_analysis", "ml_precalc", "recommendation_score", "is_recommended"):
                 setattr(result, key, payload[key])
             session.flush()

@@ -1338,6 +1338,8 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
     )
     visual_settings = VisualFilterSettings.model_validate(task_config).model_dump()
     recommendation_enabled = visual_settings["ai_recommendation_enabled"] and not SKIP_AI_ANALYSIS()
+    if os.environ.get("GOOFISH_WORKFLOW_SESSION_ID"):
+        recommendation_enabled = False
     strict_selected = bool(task_config.get('strict_selected', False))
     resale = bool(task_config.get('resale', False))
     raw_new_publish = task_config.get('new_publish_option') or ''
@@ -3162,8 +3164,8 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                             log_time("图片预筛通过，立即逐条写入结果历史。", task_name=task_name)
                             prefilter_checkpoint = await save_prefilter_entry(
                                 cached_entry,
-                                candidate=not recommendation_enabled,
-                                count_created=not recommendation_enabled,
+                                candidate=not recommendation_enabled and not os.environ.get("GOOFISH_WORKFLOW_SESSION_ID"),
+                                count_created=not recommendation_enabled and not os.environ.get("GOOFISH_WORKFLOW_SESSION_ID"),
                             )
                             if not prefilter_checkpoint.get("saved"):
                                 log_time("图片预筛通过记录写入失败，跳过后续处理以避免丢失去重记录。", task_name=task_name, level="error")
@@ -3173,7 +3175,7 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                                     processed_item_ids.add(unique_key)
                                 log_time("图片预筛通过商品已存在于历史记录，跳过后续处理。", task_name=task_name)
                                 continue
-                        if not recommendation_enabled:
+                        if not recommendation_enabled and not os.environ.get("GOOFISH_WORKFLOW_SESSION_ID"):
                             continue
 
                     if cached_entry is None:
@@ -3447,6 +3449,7 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                                 keyword,
                                 return_meta=True,
                                 update_existing=bool(prefilter_checkpoint),
+                                workflow_ready=True,
                             )
                             if not save_meta.get("saved"):
                                 log_time("结果保存失败，跳过通知并继续后续流程。", task_name=task_name, level="warning")

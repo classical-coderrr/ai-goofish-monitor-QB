@@ -1385,8 +1385,10 @@ function renderResultsGrid(data) {
                 return `<div class="result-filter-tags">${tagsHtml}</div>`;
             })()}
                     ${typeof renderDewuCardDetails === 'function' ? renderDewuCardDetails(item) : ''}
+                    ${info._dify_workflow ? `<div class="form-hint"><strong>工作流：${escapeHtml(({collecting:'详情采集中',queued:'排队中',processing:'分析中',review:'待复核',pass:'通过，已归档',exclude:'未通过，已归档'})[info._dify_workflow.status] || '待处理')}</strong><p>${escapeHtml(info._dify_workflow.reason || '')}</p></div>` : ''}
                     <div class="card-ai-summary ${recommendationClass}">
                         ${(() => {
+                if (info._dify_workflow) return '';
                 // 新版推荐度系统 (v2) - 优先使用
                 const recScoreV2 = ai.recommendation_score_v2;
                 if (recScoreV2 && typeof recScoreV2.recommendation_score === 'number') {
@@ -1427,7 +1429,7 @@ function renderResultsGrid(data) {
                 // 降级到旧版置信度显示
                 return `<strong>AI建议: ${escapeHtml(recommendationText)}</strong>`;
             })()}
-                        <p title="${escapeHtml(ai.reason) || ''}">原因: ${highlightKeyword(escapeHtml(ai.reason), manualKeyword) || '无分析'}</p>
+                        ${info._dify_workflow ? '' : `<p title="${escapeHtml(ai.reason) || ''}">原因: ${highlightKeyword(escapeHtml(ai.reason), manualKeyword) || '无分析'}</p>`}
                         ${buildVisualGateHtml()}
                         ${buildSellerProfileHtml()}
                     </div>
@@ -1536,9 +1538,10 @@ function renderTasksTable(tasks) {
         if (task.image_prefilter_enabled) {
             filterTagsList.push({ text: 'AI图片预筛', active: true });
         }
-        if (task.ai_recommendation_enabled === false) {
+        if (task.ai_recommendation_enabled === false && !task.workflow_binding?.enabled) {
             filterTagsList.push({ text: '仅保存候选', active: true });
         }
+        if (task.workflow_binding?.enabled) filterTagsList.push({text:'Dify自动筛选', active:true});
         if (task.strict_selected) {
             filterTagsList.push({ text: '严选', active: true });
         }

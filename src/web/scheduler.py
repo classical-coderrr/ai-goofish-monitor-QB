@@ -21,6 +21,7 @@ from src.portable.app_paths import (
 from src.storage import get_storage
 from src.storage.upstream_local import mutate_local_task_config
 from src.web.auth import is_multi_user_mode
+from src.dify_mardi.integration import serialize_start
 
 
 logger = get_logger(__name__, service="scheduler")
@@ -186,6 +187,7 @@ def _get_job_next_run_time(job):
     return None
 
 
+@serialize_start
 async def run_single_task(
     task_id: Union[int, str],
     task_name: str,
@@ -211,6 +213,7 @@ async def run_single_task(
 
     runtime_config_path = None
     process_key = _make_process_key(task_id, task_name, owner_id)
+    workflow_session = None
 
     existing_process = fetcher_processes.get(process_key)
     if existing_process is not None and existing_process.returncode is None:
@@ -226,6 +229,8 @@ async def run_single_task(
         return
 
     try:
+        from src.dify_mardi import integration as workflow_integration
+        workflow_session = await workflow_integration.prepare(owner_id, task_name)
         collector_arguments = [
             "--task-name",
             task_name,
@@ -242,6 +247,7 @@ async def run_single_task(
         child_env["GOOFISH_MANAGED_LOGGING"] = "1"
         operation_id = begin_operation(task_name, "采集", owner_id=owner_id)
         child_env["GOOFISH_LOG_OPERATION_ID"] = operation_id
+        workflow_integration.apply_environment(child_env, workflow_session)
 
         from src.browser_preferences import apply_browser_environment
         await asyncio.to_thread(apply_browser_environment, child_env, owner_id)
@@ -275,6 +281,14 @@ async def run_single_task(
         )
 
         process._log_operation_id = operation_id
+        process._workflow_session_id = workflow_session
+        try:
+            await workflow_integration.action(owner_id, workflow_session, "opened", pid=process.pid)
+        except Exception:
+            from src.web.task_manager import _terminate_pid
+            _terminate_pid(process.pid)
+            await process.wait()
+            raise
         start_output_receiver(process, task_name)
 
         fetcher_processes[process_key] = process
@@ -298,6 +312,7 @@ async def run_single_task(
                         extra={"event": "task_failed", "task_id": str(task_id), "task_name": task_name, "owner_id": owner_id, "operation_id": operation_id}
                     )
             finally:
+                await workflow_integration.close_safely(owner_id, workflow_session, "定时采集进程结束")
                 await update_task_running_status(
                     process_key if owner_id else task_id,
                     False,
@@ -332,6 +347,8 @@ async def run_single_task(
             start_recorded.set()
 
     except Exception as e:
+        from src.dify_mardi.integration import close_safely
+        await close_safely(owner_id, workflow_session, "定时采集启动失败", failed=True)
         finish_operation(operation_id, result="定时采集启动或状态记录失败")
         logger.error(
             f"启动定时任务失败: {e}",

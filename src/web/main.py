@@ -40,8 +40,10 @@ from src.web.duplicate_review import router as duplicate_review_router
 from src.web.product_organize_agent import router as product_organize_agent_router
 from src.web.product_cleaning import router as product_cleaning_router
 from src.web.data_tables import router as data_tables_router
+from src.web.dify_workflows import router as dify_workflows_router
 from src import duplicate_review_jobs
 from src import dewu_comparison
+from src.dify_mardi import integration as dify_integration
 from src.web.user_manager import router as user_router, groups_router
 from src.web.auth import is_multi_user_mode
 from src.portable.launcher_pairing import router as launcher_pairing_router
@@ -233,6 +235,7 @@ async def lifespan(app: FastAPI):
     await startup_workflows()
     await startup_recognition()
     await dewu_comparison.startup()
+    await dify_integration.startup()
     try:
         yield
     finally:
@@ -240,6 +243,7 @@ async def lifespan(app: FastAPI):
         await dewu_comparison.shutdown()
         await shutdown_recognition()
         await shutdown_workflows()
+        await dify_integration.shutdown()
 
         if scheduler.running:
             logger.info("正在关闭调度器...", extra={"event": "scheduler_shutdown"})
@@ -551,6 +555,7 @@ app.include_router(bayes_router)
 app.include_router(mendao_query_router)
 app.include_router(comparison_router)
 app.include_router(result_cleaning_router)
+app.include_router(dify_workflows_router)
 app.include_router(duplicate_review_router)
 app.include_router(product_organize_agent_router)
 app.include_router(product_cleaning_router)

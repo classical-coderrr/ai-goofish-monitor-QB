@@ -49,6 +49,7 @@ def _normalize_price_sort_order(
 
 
 class Task(KeywordExclusionTaskSettings, VisualFilterSettings):
+    workflow_binding: Optional[dict] = None
     task_name: str
     stable_task_id: Optional[str] = None
     order: Optional[int] = None
@@ -88,6 +89,7 @@ class Task(KeywordExclusionTaskSettings, VisualFilterSettings):
 
 
 class TaskUpdate(KeywordExclusionSettings, VisualFilterSettings):
+    workflow_binding: Optional[dict] = None
     task_name: Optional[str] = None
     order: Optional[int] = None
     enabled: Optional[bool] = None
@@ -256,6 +258,7 @@ class SalesThresholdFilters(BaseModel):
 
 
 class ResultDeleteFilters(SalesThresholdFilters):
+    workflow_view: str = Field(default="active", pattern="^(active|archived|all)$")
     recommended_only: Optional[bool] = False
     task_name: Optional[str] = None
     keyword: Optional[str] = None

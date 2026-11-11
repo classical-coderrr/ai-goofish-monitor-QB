@@ -1,0 +1,1370 @@
+app:
+  description: 单商品核心画布：图片与描述→成色→参考比对→分类。由批次通过MCP逐件调用。
+  icon: 🔎
+  icon_background: '#D1FADF'
+  icon_type: emoji
+  mode: workflow
+  name: Mardi卫衣·商品分析
+  use_icon_as_answer_icon: false
+dependencies: []
+kind: app
+site:
+  chat_color_theme: null
+  chat_color_theme_inverted: false
+  copyright: null
+  custom_disclaimer: ''
+  default_language: en-US
+  description: null
+  icon: 🔎
+  icon_background: '#D1FADF'
+  icon_type: emoji
+  input_placeholder: null
+  privacy_policy: null
+  show_workflow_steps: true
+  title: Mardi卫衣·商品分析
+  use_icon_as_answer_icon: false
+version: 0.7.0
+workflow:
+  conversation_variables: []
+  environment_variables:
+  - description: ''
+    id: bc6cb994-cd5b-4175-b26d-121e641c366e
+    name: MARDI_TOKEN
+    selector:
+    - env
+    - MARDI_TOKEN
+    value: ''
+    value_type: secret
+  features:
+    file_upload:
+      allowed_file_extensions:
+      - .jpg
+      - .jpeg
+      - .png
+      - .webp
+      allowed_file_types:
+      - image
+      allowed_file_upload_methods:
+      - local_file
+      enabled: false
+      number_limits: 9
+    sensitive_word_avoidance:
+      enabled: false
+    text_to_speech:
+      enabled: false
+      language: ''
+      voice: ''
+  graph:
+    edges:
+    - data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: start
+        targetType: http-request
+      id: start:source:context
+      source: start
+      sourceHandle: source
+      target: context
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    - data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: http-request
+        targetType: code
+      id: context:source:context_data
+      source: context
+      sourceHandle: source
+      target: context_data
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    - data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: code
+        targetType: template-transform
+      id: context_data:source:condition_prompt
+      source: context_data
+      sourceHandle: source
+      target: condition_prompt
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    - data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: template-transform
+        targetType: code
+      id: condition_prompt:source:condition_payload
+      source: condition_prompt
+      sourceHandle: source
+      target: condition_payload
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    - data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: code
+        targetType: http-request
+      id: condition_payload:source:condition_submit
+      source: condition_payload
+      sourceHandle: source
+      target: condition_submit
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    - data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: http-request
+        targetType: code
+      id: condition_submit:source:condition_id
+      source: condition_submit
+      sourceHandle: source
+      target: condition_id
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    - data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: code
+        targetType: loop
+      id: condition_id:source:condition_loop
+      source: condition_id
+      sourceHandle: source
+      target: condition_loop
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    - data:
+        isInIteration: false
+        isInLoop: true
+        loop_id: condition_loop
+        sourceType: loop-start
+        targetType: http-request
+      id: condition_start:source:condition_poll
+      source: condition_start
+      sourceHandle: source
+      target: condition_poll
+      targetHandle: target
+      type: custom
+      zIndex: 1001
+    - data:
+        isInIteration: false
+        isInLoop: true
+        loop_id: condition_loop
+        sourceType: http-request
+        targetType: assigner
+      id: condition_poll:source:condition_remember
+      source: condition_poll
+      sourceHandle: source
+      target: condition_remember
+      targetHandle: target
+      type: custom
+      zIndex: 1001
+    - data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: loop
+        targetType: http-request
+      id: condition_loop:source:after_condition
+      source: condition_loop
+      sourceHandle: source
+      target: after_condition
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    - data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: http-request
+        targetType: code
+      id: after_condition:source:routing
+      source: after_condition
+      sourceHandle: source
+      target: routing
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    - data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: code
+        targetType: if-else
+      id: routing:source:decision
+      source: routing
+      sourceHandle: source
+      target: decision
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    - data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: template-transform
+        targetType: code
+      id: authenticity_prompt:source:authenticity_payload
+      source: authenticity_prompt
+      sourceHandle: source
+      target: authenticity_payload
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    - data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: code
+        targetType: http-request
+      id: authenticity_payload:source:authenticity_submit
+      source: authenticity_payload
+      sourceHandle: source
+      target: authenticity_submit
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    - data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: if-else
+        targetType: template-transform
+      id: decision:true:authenticity_prompt
+      source: decision
+      sourceHandle: 'true'
+      target: authenticity_prompt
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    - data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: http-request
+        targetType: code
+      id: authenticity_submit:source:authenticity_id
+      source: authenticity_submit
+      sourceHandle: source
+      target: authenticity_id
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    - data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: code
+        targetType: loop
+      id: authenticity_id:source:authenticity_loop
+      source: authenticity_id
+      sourceHandle: source
+      target: authenticity_loop
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    - data:
+        isInIteration: false
+        isInLoop: true
+        loop_id: authenticity_loop
+        sourceType: loop-start
+        targetType: http-request
+      id: authenticity_start:source:authenticity_poll
+      source: authenticity_start
+      sourceHandle: source
+      target: authenticity_poll
+      targetHandle: target
+      type: custom
+      zIndex: 1001
+    - data:
+        isInIteration: false
+        isInLoop: true
+        loop_id: authenticity_loop
+        sourceType: http-request
+        targetType: assigner
+      id: authenticity_poll:source:authenticity_remember
+      source: authenticity_poll
+      sourceHandle: source
+      target: authenticity_remember
+      targetHandle: target
+      type: custom
+      zIndex: 1001
+    - data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: if-else
+        targetType: code
+      id: decision:false:finish_payload
+      source: decision
+      sourceHandle: 'false'
+      target: finish_payload
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    - data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: loop
+        targetType: code
+      id: authenticity_loop:source:finish_payload
+      source: authenticity_loop
+      sourceHandle: source
+      target: finish_payload
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    - data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: code
+        targetType: http-request
+      id: finish_payload:source:finish
+      source: finish_payload
+      sourceHandle: source
+      target: finish
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    - data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: http-request
+        targetType: code
+      id: finish:source:render
+      source: finish
+      sourceHandle: source
+      target: render
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    - data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: code
+        targetType: end
+      id: render:source:end
+      source: render
+      sourceHandle: source
+      target: end
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    nodes:
+    - data:
+        desc: ''
+        selected: false
+        title: 输入与操作
+        type: start
+        variables:
+        - label: 所属批次编号
+          max_length: 300
+          required: true
+          type: text-input
+          variable: batch_id
+        - label: 商品ID
+          max_length: 300
+          required: true
+          type: text-input
+          variable: item_id
+        - default: '你负责按用户指定的关键词规则审核卖家商品描述。本阶段只判断描述是否命中规则，成色通过后再由下一阶段检查红色吊绳或红色吊牌图片条件。
+
+
+            一、冲突词优先，一票否决
+
+            描述明确表示实际“穿过”“穿了”或“非全新”时，直接REJECT。即使同时出现任何通过词，也以否决为准。
+
+            “未穿过”“没穿过”“没有穿过”“从未穿过”是否定实际穿着，不算否决。“没穿过几次”“没怎么穿过”表达穿着次数少，仍属于实际穿过。
+
+            用户已确认允许仅试穿：“试穿”“仅试穿”“只试穿过一次”“试穿了一下”均不因试穿而否决。但同一描述另有实际穿过、穿了或非全新说明时，仍一票否决。
+
+
+            二、通过词，任一命中即可
+
+            没有上述否决时，卖家描述包含“全新”“吊牌”“试穿”“盲盒”四个词中的任何一个，即PASS。
+
+            不要求卖家额外写“未穿”“未试穿”“未洗涤”，不自行增加洗涤、成色等级、褶皱、吊牌真伪或图片要求作为本阶段的门槛。图片条件由后续节点独立检查。
+
+            仅标题命中而描述为空，不算描述命中。描述既无通过词也无否决词，或描述缺失，使用UNCERTAIN。
+
+
+            三、例子
+
+            “全新带吊牌，放衣柜里有点皱”→PASS。
+
+            “刚收全新，成色很棒”→PASS。
+
+            “代购盲盒开出来的”→PASS。
+
+            “只试穿过一次”→PASS。
+
+            “全新未穿过”→PASS。
+
+            “全新，穿过一次”→REJECT。
+
+            “带吊牌，穿了两次”→REJECT。
+
+            “盲盒出，非全新”→REJECT。
+
+            “仅试穿过一次，后来穿了两天”→REJECT。
+
+
+            四、输出
+
+            status使用pass、fail、unknown，对应PASS、REJECT、UNCERTAIN。summary写明命中的通过词或否决词；evidence引用描述片段；missing只列描述或关键词缺失；不得捏造图片分析。成色关键词通过不等于已经确认从未使用，is_new不能据此固定写true。'
+          label: 自动联动：成色标准（修改默认值后发布）
+          max_length: 20000
+          required: false
+          type: paragraph
+          variable: condition_prompt
+        - default: '你是一名服装商品图片条件审核员。本阶段按用户要求，只核验衣领标部位是否有红色吊绳或红色吊牌，暂不要求正品参考图。这是一项图片筛选条件，不能据此宣布商品是正品或假货。
+
+
+            一、通过条件（满足任意一项即可）
+
+            1. 当前商品的实拍图清晰显示：衣领标或领口挂标部位连接着红色吊绳。
+
+            2. 当前商品的实拍图清晰显示：衣领标或领口挂标部位悬挂着红色吊牌。
+
+            两项是“或”的关系：红绳配白色吊牌可满足，其他颜色吊绳配红色吊牌也可满足，不要求两者同时为红色。
+
+
+            二、证据要求
+
+            1. 必须由实物图片确认颜色、物件类型及与衣领标部位的连接关系。卖家文字自称有红吊绳、正品、带吊牌不能替代图片证据。
+
+            2. 红色衣服、红色印花、背景、水印、领标上的红字或红色布领标本身，均不能当作红色吊绳或悬挂吊牌。
+
+            3. 宣传图、网图里的红吊牌，或单独摆放且无法确认挂在当前衣服衣领处的红牌，不能据此PASS。
+
+
+            三、判定
+
+            PASS：至少一张实拍清晰满足上述任一条件，且没有相互矛盾的同商品图片证据。
+
+            REJECT：有清晰实拍完整展示衣领标、领口挂标区域，能明确确认该区域既无红色吊绳也无红色吊牌；说明实际看见的颜色和物件。仅仅没有拍到，不能判REJECT。
+
+            UNCERTAIN：没有领口细节、区域被遮挡、图片模糊、颜色无法分辨、连接关系不明、无法确认是同一件商品，或不同图片证据相互冲突。明确说明需要补拍什么。
+
+            多组图片中，没有展示领口的组应使用unknown。其他组已清晰满足全部条件时，不因无关角度缺失重复否定；既有通过证据又有明确不符证据时待复核。
+
+
+            四、输出
+
+            仅按工作流JSON Schema输出。status使用pass、fail、unknown；applicable填yes，checks可为空；summary只写“满足图片条件”“不满足图片条件”或“无法确认图片条件”的具体原因，不写正品认证结论。evidence引用P1、P2等图片编号及实际可见红色吊绳或吊牌的位置；missing列出所需补图。不要自行增加价格、购买渠道、吊牌文字或正品样本要求。'
+          label: 自动联动：图片或正品风险标准
+          max_length: 20000
+          required: false
+          type: paragraph
+          variable: authenticity_prompt
+        - default: ''
+          label: 自动联动：参考版本编号
+          max_length: 300
+          required: false
+          type: text-input
+          variable: reference_id
+      height: 134
+      id: start
+      position:
+        x: 80
+        y: 240
+      positionAbsolute:
+        x: 80
+        y: 240
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 242
+      zIndex: 0
+    - data:
+        authorization:
+          type: no-auth
+        body:
+          data: []
+          type: none
+        desc: ''
+        headers: 'Authorization:Bearer {{#env.MARDI_TOKEN#}}
+
+          Content-Type:application/json'
+        method: get
+        params: ''
+        retry_config:
+          max_retries: 0
+          retry_enabled: false
+          retry_interval: 1000
+        selected: false
+        ssl_verify: true
+        timeout:
+          connect: 10
+          read: 110
+          write: 30
+        title: 读取商品快照、图片与提示词
+        type: http-request
+        url: http://host.docker.internal:18081/v1/mardi/items/context?batch_id={{#start.batch_id#}}&item_id={{#start.item_id#}}
+      height: 160
+      id: context
+      position:
+        x: 430
+        y: 240
+      positionAbsolute:
+        x: 430
+        y: 240
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 242
+      zIndex: 0
+    - data:
+        code: "import json\ndef main(body, status):\n    data = json.loads(body)\n\
+          \    if status != 200:\n        raise ValueError(data.get(\"error\", \"\
+          读取商品失败\"))\n    return {\"prompt\": data[\"condition_prompt\"]}"
+        code_language: python3
+        desc: ''
+        outputs:
+          prompt:
+            type: string
+        selected: false
+        title: 检查输入与读取成色标准
+        type: code
+        variables:
+        - value_selector:
+          - context
+          - body
+          variable: body
+        - value_selector:
+          - context
+          - status_code
+          variable: status
+      height: 51
+      id: context_data
+      position:
+        x: 780
+        y: 240
+      positionAbsolute:
+        x: 780
+        y: 240
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 242
+      zIndex: 0
+    - data:
+        desc: ''
+        selected: false
+        template: '{{ prompt }}'
+        title: 成色提示词（来自批次冻结标准）
+        type: template-transform
+        variables:
+        - value_selector:
+          - context_data
+          - prompt
+          variable: prompt
+      height: 51
+      id: condition_prompt
+      position:
+        x: 1130
+        y: 240
+      positionAbsolute:
+        x: 1130
+        y: 240
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 242
+      zIndex: 0
+    - data:
+        code: "import json\ndef main(batch_id,item_id,prompt):\n    return {\"json\"\
+          :json.dumps({\"batch_id\":batch_id,\"item_id\":item_id,\"phase\":\"condition\"\
+          ,\"prompt\":prompt},ensure_ascii=False)}"
+        code_language: python3
+        desc: ''
+        outputs:
+          json:
+            type: string
+        selected: false
+        title: 准备成色请求
+        type: code
+        variables:
+        - value_selector:
+          - start
+          - batch_id
+          variable: batch_id
+        - value_selector:
+          - start
+          - item_id
+          variable: item_id
+        - value_selector:
+          - condition_prompt
+          - output
+          variable: prompt
+      height: 51
+      id: condition_payload
+      position:
+        x: 1480
+        y: 240
+      positionAbsolute:
+        x: 1480
+        y: 240
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 242
+      zIndex: 0
+    - data:
+        authorization:
+          type: no-auth
+        body:
+          data:
+          - key: ''
+            type: text
+            value: '{{#condition_payload.json#}}'
+          type: raw-text
+        desc: ''
+        headers: 'Authorization:Bearer {{#env.MARDI_TOKEN#}}
+
+          Content-Type:application/json'
+        method: post
+        params: ''
+        retry_config:
+          max_retries: 0
+          retry_enabled: false
+          retry_interval: 1000
+        selected: false
+        ssl_verify: true
+        timeout:
+          connect: 10
+          read: 110
+          write: 30
+        title: 成色审核：描述关键词或自定义标准
+        type: http-request
+        url: http://host.docker.internal:18081/v1/mardi/phases
+      height: 107
+      id: condition_submit
+      position:
+        x: 1830
+        y: 240
+      positionAbsolute:
+        x: 1830
+        y: 240
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 242
+      zIndex: 0
+    - data:
+        code: "import json\ndef main(body, status):\n    data = json.loads(body)\n\
+          \    if status != 200 or not data.get(\"job_id\"):\n        raise ValueError(data.get(\"\
+          error\", \"阶段启动失败\"))\n    return {\"job_id\": data[\"job_id\"]}"
+        code_language: python3
+        desc: ''
+        outputs:
+          job_id:
+            type: string
+        selected: false
+        title: 读取阶段任务编号
+        type: code
+        variables:
+        - value_selector:
+          - condition_submit
+          - body
+          variable: body
+        - value_selector:
+          - condition_submit
+          - status_code
+          variable: status
+      height: 51
+      id: condition_id
+      position:
+        x: 2180
+        y: 240
+      positionAbsolute:
+        x: 2180
+        y: 240
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 242
+      zIndex: 0
+    - data:
+        break_conditions:
+        - comparison_operator: contains
+          id: condition_done
+          value: '"done":true'
+          varType: string
+          variable_selector:
+          - condition_loop
+          - stage_response
+        desc: ''
+        error_handle_mode: terminated
+        height: 340
+        logical_operator: and
+        loop_count: 90
+        loop_variables:
+        - id: condition_response
+          label: stage_response
+          value: '{}'
+          value_type: constant
+          var_type: string
+        selected: false
+        start_node_id: condition_start
+        title: 等待分析完成（可查看阶段输出）
+        type: loop
+        width: 940
+      height: 340
+      id: condition_loop
+      position:
+        x: 2530
+        y: 240
+      positionAbsolute:
+        x: 2530
+        y: 240
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 940
+      zIndex: 0
+    - data:
+        desc: ''
+        isInLoop: true
+        loop_id: condition_loop
+        selected: false
+        title: 短轮询入口
+        type: loop-start
+      draggable: false
+      extent: parent
+      height: 48
+      id: condition_start
+      parentId: condition_loop
+      position:
+        x: 30
+        y: 70
+      positionAbsolute:
+        x: 2560
+        y: 310
+      selectable: false
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom-loop-start
+      width: 44
+      zIndex: 1001
+    - data:
+        authorization:
+          type: no-auth
+        body:
+          data: []
+          type: none
+        desc: ''
+        headers: 'Authorization:Bearer {{#env.MARDI_TOKEN#}}
+
+          Content-Type:application/json'
+        isInLoop: true
+        loop_id: condition_loop
+        method: get
+        params: ''
+        retry_config:
+          max_retries: 0
+          retry_enabled: false
+          retry_interval: 1000
+        selected: false
+        ssl_verify: true
+        timeout:
+          connect: 10
+          read: 110
+          write: 30
+        title: 查询进度及阶段证据
+        type: http-request
+        url: http://host.docker.internal:18081/v1/mardi/jobs/{{#condition_id.job_id#}}?wait=20
+      extent: parent
+      height: 141
+      id: condition_poll
+      parentId: condition_loop
+      position:
+        x: 280
+        y: 130
+      positionAbsolute:
+        x: 2810
+        y: 370
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 242
+      zIndex: 1001
+    - data:
+        desc: ''
+        isInLoop: true
+        items:
+        - input_type: variable
+          operation: over-write
+          value:
+          - condition_poll
+          - body
+          variable_selector:
+          - condition_loop
+          - stage_response
+        loop_id: condition_loop
+        selected: false
+        title: 记录阶段状态并判断是否结束等待
+        type: assigner
+        version: '2'
+      extent: parent
+      height: 83
+      id: condition_remember
+      parentId: condition_loop
+      position:
+        x: 610
+        y: 130
+      positionAbsolute:
+        x: 3140
+        y: 370
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 242
+      zIndex: 1001
+    - data:
+        authorization:
+          type: no-auth
+        body:
+          data: []
+          type: none
+        desc: ''
+        headers: 'Authorization:Bearer {{#env.MARDI_TOKEN#}}
+
+          Content-Type:application/json'
+        method: get
+        params: ''
+        retry_config:
+          max_retries: 0
+          retry_enabled: false
+          retry_interval: 1000
+        selected: false
+        ssl_verify: true
+        timeout:
+          connect: 10
+          read: 110
+          write: 30
+        title: 读取成色结论及分流条件
+        type: http-request
+        url: http://host.docker.internal:18081/v1/mardi/items/context?batch_id={{#start.batch_id#}}&item_id={{#start.item_id#}}
+      height: 160
+      id: after_condition
+      position:
+        x: 3560
+        y: 240
+      positionAbsolute:
+        x: 3560
+        y: 240
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 242
+      zIndex: 0
+    - data:
+        code: "import json\ndef main(body, status):\n    data = json.loads(body)\n\
+          \    if status != 200:\n        raise ValueError(data.get(\"error\", \"\
+          阶段读取失败\"))\n    return {\"proceed\": data[\"proceed\"], \"prompt\": data[\"\
+          authenticity_prompt\"]}"
+        code_language: python3
+        desc: ''
+        outputs:
+          proceed:
+            type: string
+          prompt:
+            type: string
+        selected: false
+        title: 成色分流
+        type: code
+        variables:
+        - value_selector:
+          - after_condition
+          - body
+          variable: body
+        - value_selector:
+          - after_condition
+          - status_code
+          variable: status
+      height: 51
+      id: routing
+      position:
+        x: 3910
+        y: 240
+      positionAbsolute:
+        x: 3910
+        y: 240
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 242
+      zIndex: 0
+    - data:
+        cases:
+        - case_id: 'true'
+          conditions:
+          - comparison_operator: is
+            id: condition_pass
+            value: 'yes'
+            varType: string
+            variable_selector:
+            - routing
+            - proceed
+          logical_operator: and
+        desc: ''
+        selected: false
+        title: 成色通过才进行正品条件筛选
+        type: if-else
+      height: 123
+      id: decision
+      position:
+        x: 4260
+        y: 240
+      positionAbsolute:
+        x: 4260
+        y: 240
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 242
+      zIndex: 0
+    - data:
+        desc: ''
+        selected: false
+        template: '{{ prompt }}'
+        title: 正品判定提示词（来自批次冻结标准）
+        type: template-transform
+        variables:
+        - value_selector:
+          - routing
+          - prompt
+          variable: prompt
+      height: 51
+      id: authenticity_prompt
+      position:
+        x: 4610
+        y: 240
+      positionAbsolute:
+        x: 4610
+        y: 240
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 242
+      zIndex: 0
+    - data:
+        code: "import json\ndef main(batch_id,item_id,prompt):\n    return {\"json\"\
+          :json.dumps({\"batch_id\":batch_id,\"item_id\":item_id,\"phase\":\"authenticity\"\
+          ,\"prompt\":prompt},ensure_ascii=False)}"
+        code_language: python3
+        desc: ''
+        outputs:
+          json:
+            type: string
+        selected: false
+        title: 准备参考比对请求
+        type: code
+        variables:
+        - value_selector:
+          - start
+          - batch_id
+          variable: batch_id
+        - value_selector:
+          - start
+          - item_id
+          variable: item_id
+        - value_selector:
+          - authenticity_prompt
+          - output
+          variable: prompt
+      height: 51
+      id: authenticity_payload
+      position:
+        x: 4960
+        y: 240
+      positionAbsolute:
+        x: 4960
+        y: 240
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 242
+      zIndex: 0
+    - data:
+        authorization:
+          type: no-auth
+        body:
+          data:
+          - key: ''
+            type: text
+            value: '{{#authenticity_payload.json#}}'
+          type: raw-text
+        desc: ''
+        headers: 'Authorization:Bearer {{#env.MARDI_TOKEN#}}
+
+          Content-Type:application/json'
+        method: post
+        params: ''
+        retry_config:
+          max_retries: 0
+          retry_enabled: false
+          retry_interval: 1000
+        selected: false
+        ssl_verify: true
+        timeout:
+          connect: 10
+          read: 110
+          write: 30
+        title: Codex 图片条件或正品参考分析
+        type: http-request
+        url: http://host.docker.internal:18081/v1/mardi/phases
+      height: 107
+      id: authenticity_submit
+      position:
+        x: 5310
+        y: 240
+      positionAbsolute:
+        x: 5310
+        y: 240
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 242
+      zIndex: 0
+    - data:
+        code: "import json\ndef main(body, status):\n    data = json.loads(body)\n\
+          \    if status != 200 or not data.get(\"job_id\"):\n        raise ValueError(data.get(\"\
+          error\", \"阶段启动失败\"))\n    return {\"job_id\": data[\"job_id\"]}"
+        code_language: python3
+        desc: ''
+        outputs:
+          job_id:
+            type: string
+        selected: false
+        title: 读取阶段任务编号
+        type: code
+        variables:
+        - value_selector:
+          - authenticity_submit
+          - body
+          variable: body
+        - value_selector:
+          - authenticity_submit
+          - status_code
+          variable: status
+      height: 51
+      id: authenticity_id
+      position:
+        x: 5660
+        y: 240
+      positionAbsolute:
+        x: 5660
+        y: 240
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 242
+      zIndex: 0
+    - data:
+        break_conditions:
+        - comparison_operator: contains
+          id: authenticity_done
+          value: '"done":true'
+          varType: string
+          variable_selector:
+          - authenticity_loop
+          - stage_response
+        desc: ''
+        error_handle_mode: terminated
+        height: 340
+        logical_operator: and
+        loop_count: 90
+        loop_variables:
+        - id: authenticity_response
+          label: stage_response
+          value: '{}'
+          value_type: constant
+          var_type: string
+        selected: false
+        start_node_id: authenticity_start
+        title: 等待分析完成（可查看阶段输出）
+        type: loop
+        width: 940
+      height: 340
+      id: authenticity_loop
+      position:
+        x: 6010
+        y: 240
+      positionAbsolute:
+        x: 6010
+        y: 240
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 940
+      zIndex: 0
+    - data:
+        desc: ''
+        isInLoop: true
+        loop_id: authenticity_loop
+        selected: false
+        title: 短轮询入口
+        type: loop-start
+      draggable: false
+      extent: parent
+      height: 48
+      id: authenticity_start
+      parentId: authenticity_loop
+      position:
+        x: 30
+        y: 70
+      positionAbsolute:
+        x: 6040
+        y: 310
+      selectable: false
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom-loop-start
+      width: 44
+      zIndex: 1001
+    - data:
+        authorization:
+          type: no-auth
+        body:
+          data: []
+          type: none
+        desc: ''
+        headers: 'Authorization:Bearer {{#env.MARDI_TOKEN#}}
+
+          Content-Type:application/json'
+        isInLoop: true
+        loop_id: authenticity_loop
+        method: get
+        params: ''
+        retry_config:
+          max_retries: 0
+          retry_enabled: false
+          retry_interval: 1000
+        selected: false
+        ssl_verify: true
+        timeout:
+          connect: 10
+          read: 110
+          write: 30
+        title: 查询进度及阶段证据
+        type: http-request
+        url: http://host.docker.internal:18081/v1/mardi/jobs/{{#authenticity_id.job_id#}}?wait=20
+      extent: parent
+      height: 141
+      id: authenticity_poll
+      parentId: authenticity_loop
+      position:
+        x: 280
+        y: 130
+      positionAbsolute:
+        x: 6290
+        y: 370
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 242
+      zIndex: 1001
+    - data:
+        desc: ''
+        isInLoop: true
+        items:
+        - input_type: variable
+          operation: over-write
+          value:
+          - authenticity_poll
+          - body
+          variable_selector:
+          - authenticity_loop
+          - stage_response
+        loop_id: authenticity_loop
+        selected: false
+        title: 记录阶段状态并判断是否结束等待
+        type: assigner
+        version: '2'
+      extent: parent
+      height: 83
+      id: authenticity_remember
+      parentId: authenticity_loop
+      position:
+        x: 610
+        y: 130
+      positionAbsolute:
+        x: 6620
+        y: 370
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 242
+      zIndex: 1001
+    - data:
+        code: "import json\ndef main(batch_id, item_id):\n    return {\"json\": json.dumps({\"\
+          batch_id\": batch_id, \"item_id\": item_id})}"
+        code_language: python3
+        desc: ''
+        outputs:
+          json:
+            type: string
+        selected: false
+        title: 合并证据与生成最终分类
+        type: code
+        variables:
+        - value_selector:
+          - start
+          - batch_id
+          variable: batch_id
+        - value_selector:
+          - start
+          - item_id
+          variable: item_id
+      height: 51
+      id: finish_payload
+      position:
+        x: 7040
+        y: 240
+      positionAbsolute:
+        x: 7040
+        y: 240
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 242
+      zIndex: 0
+    - data:
+        authorization:
+          type: no-auth
+        body:
+          data:
+          - key: ''
+            type: text
+            value: '{{#finish_payload.json#}}'
+          type: raw-text
+        desc: ''
+        headers: 'Authorization:Bearer {{#env.MARDI_TOKEN#}}
+
+          Content-Type:application/json'
+        method: post
+        params: ''
+        retry_config:
+          max_retries: 0
+          retry_enabled: false
+          retry_interval: 1000
+        selected: false
+        ssl_verify: true
+        timeout:
+          connect: 10
+          read: 110
+          write: 30
+        title: 保存通过、排除或待复核结果
+        type: http-request
+        url: http://host.docker.internal:18081/v1/mardi/items/finish
+      height: 107
+      id: finish
+      position:
+        x: 7390
+        y: 240
+      positionAbsolute:
+        x: 7390
+        y: 240
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 242
+      zIndex: 0
+    - data:
+        code: "import json\ndef main(body, status):\n    data = json.loads(body)\n\
+          \    if status != 200:\n        return {\"result\": json.dumps(data, ensure_ascii=False),\
+          \ \"summary\": \"操作未完成：\" + data.get(\"error\", \"连接服务返回错误\")}\n    return\
+          \ {\"result\": json.dumps(data, ensure_ascii=False), \"summary\": data.get(\"\
+          summary\") or json.dumps(data, ensure_ascii=False)}"
+        code_language: python3
+        desc: ''
+        outputs:
+          result:
+            type: string
+          summary:
+            type: string
+        selected: false
+        title: 结果与使用说明
+        type: code
+        variables:
+        - value_selector:
+          - finish
+          - body
+          variable: body
+        - value_selector:
+          - finish
+          - status_code
+          variable: status
+      height: 51
+      id: render
+      position:
+        x: 7740
+        y: 240
+      positionAbsolute:
+        x: 7740
+        y: 240
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 242
+      zIndex: 0
+    - data:
+        desc: ''
+        outputs:
+        - value_selector:
+          - render
+          - summary
+          value_type: string
+          variable: summary
+        - value_selector:
+          - render
+          - result
+          value_type: string
+          variable: result
+        selected: false
+        title: 输出结果
+        type: end
+      height: 113
+      id: end
+      position:
+        x: 8090
+        y: 240
+      positionAbsolute:
+        x: 8090
+        y: 240
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 242
+      zIndex: 0
+    viewport:
+      x: 0
+      y: 0
+      zoom: 0.65
+  rag_pipeline_variables: []

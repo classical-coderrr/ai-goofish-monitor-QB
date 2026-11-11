@@ -276,6 +276,7 @@ function initAppInteractions(mainContent) {
             button.disabled = true;
             button.textContent = '启动中...';
             await startSingleTask(taskId);
+            if (typeof DifyDelivery !== 'undefined') await DifyDelivery.refresh();
 
             const tasks = await fetchTasks();
             renderTasksInto(document.getElementById('tasks-table-container'), tasks);
@@ -284,6 +285,7 @@ function initAppInteractions(mainContent) {
             button.disabled = true;
             button.textContent = '停止中...';
             await stopSingleTask(taskId);
+            if (typeof DifyDelivery !== 'undefined') await DifyDelivery.refresh();
 
             const tasks = await fetchTasks();
             renderTasksInto(document.getElementById('tasks-table-container'), tasks);
@@ -1420,6 +1422,7 @@ function initAppInteractions(mainContent) {
                 image_prefilter_enabled: document.getElementById('edit-image-prefilter-enabled').checked,
                 image_prefilter_requirement: document.getElementById('edit-image-prefilter-requirement').value.trim() || '图片中清楚展示红色吊牌',
                 ai_recommendation_enabled: document.getElementById('edit-ai-recommendation-enabled').checked,
+                workflow_binding: {enabled: document.getElementById('edit-workflow-enabled').checked, workflow_id: document.getElementById('edit-workflow-id').value || null},
                 strict_selected: document.getElementById('edit-strict-selected').checked,
                 resale: document.getElementById('edit-resale').checked,
                 new_publish_option: document.getElementById('edit-new-publish-option').value || null,
@@ -1522,6 +1525,7 @@ function initAppInteractions(mainContent) {
             syncEditKeywordExclusion();
             document.getElementById('edit-image-prefilter-requirement').value = taskData.image_prefilter_requirement || '图片中清楚展示红色吊牌';
             document.getElementById('edit-ai-recommendation-enabled').checked = taskData.ai_recommendation_enabled !== false;
+            await loadDifyWorkflowOptions(taskData.workflow_binding || {});
             document.getElementById('edit-strict-selected').checked = taskData.strict_selected || false;
             document.getElementById('edit-resale').checked = taskData.resale || false;
             document.getElementById('edit-new-publish-option').value = taskData.new_publish_option || '';
@@ -1776,4 +1780,57 @@ function initAppInteractions(mainContent) {
     }
 
     // 初始化任务表格账号单元格点击事件
+}
+
+async function loadDifyWorkflowOptions(binding = {}) {
+    const select = document.getElementById('edit-workflow-id');
+    const enabled = document.getElementById('edit-workflow-enabled');
+    const status = document.getElementById('edit-workflow-status');
+    const link = document.getElementById('edit-workflow-link');
+    if (!select || !enabled || !status || !link) return;
+    enabled.checked = binding.enabled === true;
+    select.replaceChildren(new Option('请选择已发布的单商品工作流', ''));
+    const update = () => {
+        const option = select.selectedOptions[0];
+        const target = option?.dataset.studioUrl || '';
+        link.hidden = !target;
+        if (target) link.href = target;
+        const legacy = document.getElementById('edit-ai-recommendation-enabled');
+        legacy.disabled = enabled.checked;
+        const hint = legacy.closest('.form-group')?.querySelector('.form-hint');
+        if (hint) hint.textContent = enabled.checked ? '本任务由所选 Dify 工作流负责筛选。' : '开启后分析筛选剩余商品；关闭后只保存候选，不进行推荐分析或自动推荐通知。';
+    };
+    select.onchange = update;
+    enabled.onchange = update;
+    status.textContent = '正在检查 Dify 工作流…';
+    try {
+        const response = await fetch('/api/dify-workflows');
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || 'Dify环境未就绪');
+        for (const item of data.items) {
+            const option = new Option(item.name, item.id);
+            option.dataset.studioUrl = item.studio_url;
+            select.add(option);
+        }
+        status.textContent = data.items.length ? '已连接。提示词只在 Dify 中编辑。' : '尚无符合单商品接入要求的已发布工作流。';
+    } catch (error) {
+        console.error('检查 Dify 工作流失败:', error);
+        status.textContent = error.message;
+    }
+    if (binding.workflow_id && !Array.from(select.options).some(option => option.value === binding.workflow_id)) {
+        select.add(new Option('原绑定工作流（环境暂未就绪）', binding.workflow_id));
+    }
+    select.value = binding.workflow_id || '';
+    update();
+    document.getElementById('edit-workflow-retry').onclick = async () => {
+        try {
+            const response = await fetch('/api/dify-workflows/runtime/retry', {method:'POST'});
+            if (!response.ok) throw new Error('启动环境失败');
+            status.textContent = '已请求检查并启动环境，请稍后重新检查。';
+            setTimeout(() => loadDifyWorkflowOptions({enabled:enabled.checked, workflow_id:select.value}), 4000);
+        } catch (error) {
+            console.error('启动 Dify 环境失败:', error);
+            status.textContent = error.message;
+        }
+    };
 }

@@ -34,6 +34,7 @@ from src.web.auth import get_current_user, is_multi_user_mode
 from src.web.models import Task, TaskGenerateRequestWithReference, TaskOrderUpdate, TaskUpdate
 from src.keyword_exclusion import KeywordExclusionTaskSettings
 from src.web.scheduler import reload_scheduler_jobs
+from src.dify_mardi.integration import serialize_start
 
 router = APIRouter()
 logger = get_logger(__name__, service="web")
@@ -404,6 +405,7 @@ def _terminate_pid(pid: int) -> None:
     except Exception:
         return
 
+@serialize_start
 async def start_task_process(
     task_id: int,
     task_name: str,
@@ -423,7 +425,13 @@ async def start_task_process(
 
     runtime_config_path = None
     operation_id = None
+    workflow_session = None
     try:
+        from src.dify_mardi import integration as workflow_integration
+        try:
+            workflow_session = await workflow_integration.prepare(owner_id, task_name)
+        except Exception as error:
+            raise HTTPException(status_code=503, detail=str(error)) from error
         collector_arguments = ["--task-name", task_name, "--start-reason", "manual"]
         cmd = portable_worker_command("collector", collector_arguments) or [
             sys.executable, "-u", "collector.py", *collector_arguments,
@@ -434,6 +442,7 @@ async def start_task_process(
         child_env["GOOFISH_MANAGED_LOGGING"] = "1"
         operation_id = begin_operation(task_name, "采集", owner_id=owner_id)
         child_env["GOOFISH_LOG_OPERATION_ID"] = operation_id
+        workflow_integration.apply_environment(child_env, workflow_session)
 
         from src.browser_preferences import apply_browser_environment
         await asyncio.to_thread(apply_browser_environment, child_env, owner_id)
@@ -467,6 +476,13 @@ async def start_task_process(
         )
 
         process._log_operation_id = operation_id
+        process._workflow_session_id = workflow_session
+        try:
+            await workflow_integration.action(owner_id, workflow_session, "opened", pid=process.pid)
+        except Exception:
+            _terminate_pid(process.pid)
+            await process.wait()
+            raise
         start_output_receiver(process, task_name)
 
         fetcher_processes[process_key] = process
@@ -485,6 +501,7 @@ async def start_task_process(
                     extra={"event": "task_ended", "task_name": task_name, "owner_id": owner_id, "operation_id": operation_id},
                 )
             finally:
+                await workflow_integration.close_safely(owner_id, workflow_session, "采集进程结束")
                 await update_task_running_status(
                     process_key if owner_id else task_id,
                     False,
@@ -516,6 +533,8 @@ async def start_task_process(
     except HTTPException:
         raise
     except Exception as exc:
+        from src.dify_mardi.integration import close_safely
+        await close_safely(owner_id, workflow_session, "采集启动失败", failed=True)
         finish_operation(operation_id, result="采集启动或状态记录失败")
         raise HTTPException(status_code=500, detail=f"启动任务失败: {exc}") from exc
 
@@ -1014,6 +1033,17 @@ async def update_task_api(task_id: int, task_update: TaskUpdate, background_task
         await stop_task_process(task_id, fetcher_processes, owner_id=owner_id, task_name=task_data.get("task_name"))
 
     task_data.update(update_data)
+    if "workflow_binding" in update_data:
+        binding = update_data["workflow_binding"] or {}
+        if set(binding) - {"enabled", "workflow_id"} or type(binding.get("enabled", False)) is not bool:
+            raise HTTPException(status_code=422, detail="工作流绑定设置无效")
+        if binding.get("enabled"):
+            if not owner_id:
+                raise HTTPException(status_code=422, detail="自动工作流暂仅支持数据库模式")
+            from src.dify_mardi.integration import request as workflow_request
+            available = await workflow_request(owner_id, "stream/workflows")
+            if binding.get("workflow_id") not in {entry["id"] for entry in available["items"]}:
+                raise HTTPException(status_code=422, detail="请选择可用的单商品 Dify 工作流")
     task_data = _normalize_task_dict(task_data, task_id)
     task_data.pop("id", None)
     task_model = Task(**task_data)
