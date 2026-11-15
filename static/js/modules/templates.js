@@ -11,7 +11,11 @@ var templates = {
             <section id="tasks-section" class="content-section">
                 <div class="section-header">
                     <h2>任务管理</h2>
-                    <button id="add-task-btn" class="control-button primary-btn">➕ 创建新任务</button>
+                    <div class="task-header-actions">
+                        <button id="open-monitor-browsers-btn" type="button" class="control-button" disabled
+                            title="打开所有运行任务的独立查看窗口，后台继续采集">开启浏览器</button>
+                        <button id="add-task-btn" type="button" class="control-button primary-btn">➕ 创建新任务</button>
+                    </div>
                 </div>
                 <div id="tasks-table-container">
                     <p>正在加载任务列表...</p>

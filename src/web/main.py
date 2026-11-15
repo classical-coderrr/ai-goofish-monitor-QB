@@ -191,6 +191,7 @@ def portable_runtime_dispose_storage_engine() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """管理应用的生命周期事件。"""
+    from src.web.monitor_browsers import browser_windows
     if PORTABLE_MODE:
         # Normal portable hosting must install its outer readiness/setup gate
         # before this business application can start.  The legacy entry points
@@ -201,6 +202,7 @@ async def lifespan(app: FastAPI):
         try:
             yield
         finally:
+            await browser_windows.close()
             await duplicate_review_jobs.shutdown()
             await dewu_comparison.shutdown()
             await shutdown_recognition()
@@ -235,6 +237,7 @@ async def lifespan(app: FastAPI):
     try:
         yield
     finally:
+        await browser_windows.close()
         await duplicate_review_jobs.shutdown()
         await dewu_comparison.shutdown()
         await shutdown_recognition()

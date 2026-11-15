@@ -1,6 +1,51 @@
 // 全局交互事件委托
 var appInteractionsInitialized = false;
 
+async function initializeMonitorBrowserButton() {
+    const button = document.getElementById('open-monitor-browsers-btn');
+    if (!button) return;
+    try {
+        const data = await requestMonitorBrowserWindows();
+        if (!button.isConnected) return;
+        button.dataset.supported = String(data.supported);
+        button.disabled = !data.supported;
+        button.title = data.supported
+            ? '打开所有运行任务的独立查看窗口；后台继续采集，窗口不跟随采集跳转'
+            : data.reason;
+    } catch (error) {
+        console.error('读取监控浏览器能力失败:', error);
+        if (button.isConnected) {
+            button.disabled = false;
+            button.title = '读取状态失败，点击重试';
+        }
+    }
+}
+
+async function openMonitorBrowsers(button) {
+    if (button.disabled || button.dataset.busy === 'true') return;
+    button.dataset.busy = 'true';
+    button.disabled = true;
+    button.textContent = '打开中…';
+    try {
+        const result = await requestMonitorBrowserWindows(true);
+        const failures = (result.results || []).filter(item => !['opened', 'focused'].includes(item.status));
+        if (failures.length) {
+            Notification.warning(`${result.message}；${failures.map(item => `${item.task_name}：${item.message}`).join('；')}`);
+        } else {
+            Notification.success(result.message);
+        }
+    } catch (error) {
+        console.error('开启监控浏览器失败:', error);
+        Notification.error(error.message || '开启浏览器失败，请稍后重试');
+    } finally {
+        button.dataset.busy = 'false';
+        if (button.isConnected) {
+            button.textContent = '开启浏览器';
+            button.disabled = button.dataset.supported === 'false';
+        }
+    }
+}
+
 function parseExcludeKeywords(value) {
     const seen = new Set();
     return String(value || '').split(/[\r\n,，]+/).map(word => word.trim()).filter(word => {
@@ -326,6 +371,8 @@ function initAppInteractions(mainContent) {
                 console.error('无法复制任务:', error);
                 Notification.error(`错误: ${error.message}`);
             }
+        } else if (button.matches('#open-monitor-browsers-btn')) {
+            await openMonitorBrowsers(button);
         } else if (button.matches('#add-task-btn')) {
             const modal = document.getElementById('add-task-modal');
             modal.style.display = 'flex';

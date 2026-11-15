@@ -787,7 +787,7 @@ async def _new_monitor_page(context, hide_window: bool, task_name: Optional[str]
 async def _wait_for_manual_risk_verification(
     playwright, source_context, source_page, launch_kwargs: dict,
     context_kwargs: dict, init_script: str, task_name: Optional[str],
-    headless_mode: bool, hidden_headed_mode: bool = False,
+    headless_mode: bool, hidden_headed_mode: bool = False, window_control=None,
 ) -> Optional[dict]:
     """风控时暂停抓取，等待用户关闭验证窗口。"""
     task_label = task_name or ""
@@ -796,6 +796,8 @@ async def _wait_for_manual_risk_verification(
         task_name=task_label, level="warning",
     )
     if not headless_mode:
+        if window_control is not None:
+            window_control.verification_page = source_page
         if hidden_headed_mode:
             try:
                 await _set_monitor_window_state(source_page, "normal", task_name)
@@ -846,6 +848,8 @@ async def _wait_for_manual_risk_verification(
         )
         await visible_context.add_init_script(init_script)
         visible_page = await visible_context.new_page()
+        if window_control is not None:
+            window_control.verification_page = visible_page
         try:
             await visible_page.goto(target_url, wait_until="domcontentloaded", timeout=30000)
         except Exception as e:
@@ -1415,11 +1419,8 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
             launch_kwargs["channel"] = "msedge"
         elif not RUNNING_IN_DOCKER():
             launch_kwargs["channel"] = "chrome"
-        hide_window = RUN_HEADLESS()
-        hidden_headed_mode = hide_window and os.name == "nt" and not RUNNING_IN_DOCKER()
-        headless_mode = hide_window and not hidden_headed_mode
-        if hidden_headed_mode:
-            launch_args.append("--window-position=-32000,-32000")
+        headless_mode = RUN_HEADLESS()
+        hidden_headed_mode = False
         try:
             browser = await p.chromium.launch(headless=headless_mode, **launch_kwargs)
         except Exception as e:
@@ -1650,11 +1651,42 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
         page = await context.new_page()
         desktop_context_retry_used = False
 
+        from src.monitor_browser_control import MonitorBrowserClient, focus_browser_page, goofish_url
+
+        async def _browser_snapshot():
+            if window_control.verification_pending:
+                verification_page = window_control.verification_page
+                if verification_page is None or verification_page.is_closed():
+                    return {"status": "not_ready", "message": "人工验证窗口正在准备，请稍后重试"}
+                await focus_browser_page(verification_page)
+                return {"status": "focused", "message": "已显示人工验证窗口，任务仍暂停等待验证"}
+            live_pages = [candidate for candidate in context.pages if not candidate.is_closed()]
+            if not live_pages:
+                return {"status": "not_ready", "message": "任务浏览器尚未就绪，请稍后重试"}
+            current_page = next((candidate for candidate in reversed(live_pages)
+                                 if goofish_url(candidate.url) == candidate.url), live_pages[0])
+            return {
+                "status": "snapshot",
+                "account_key": str((selected_account_data or {}).get("id") or current_account_name or state_file_path or "default"),
+                "storage_state": await context.storage_state(),
+                "context_options": _clean_kwargs(_default_desktop_context_options()) if desktop_context_retry_used else context_kwargs,
+                "init_script": "" if desktop_context_retry_used else init_script,
+                "launch_options": launch_kwargs,
+                "url": goofish_url(current_page.url),
+            }
+
+        window_control = MonitorBrowserClient(_browser_snapshot).start()
+
         async def _handle_manual_verification(challenge_page):
-            verified_state = await _wait_for_manual_risk_verification(
-                p, context, challenge_page, launch_kwargs, context_kwargs,
-                init_script, task_name, headless_mode, hidden_headed_mode,
-            )
+            window_control.verification_pending = True
+            try:
+                verified_state = await _wait_for_manual_risk_verification(
+                    p, context, challenge_page, launch_kwargs, context_kwargs,
+                    init_script, task_name, headless_mode, hidden_headed_mode, window_control,
+                )
+            finally:
+                window_control.verification_page = None
+                window_control.verification_pending = False
             _save_manual_verification_cookies(
                 verified_state, snapshot_data, owner_id,
                 str(selected_account_data.get("id")) if selected_account_data else None,
@@ -3551,6 +3583,7 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
             print(f"\n公开信息浏览过程中发生未知错误: {e}")
             end_reason = f"操作终止-结束原因：公开信息浏览过程中发生未知错误: {e}"
         finally:
+            await window_control.close()
             await search_diagnostics.close()
             if end_reason.startswith("RISK_CONTROL"):
                 log_time("人工验证流程已结束，正在结束任务...", task_name=task_name)

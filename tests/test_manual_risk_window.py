@@ -190,6 +190,7 @@ class ManualRiskWindowTests(unittest.IsolatedAsyncioTestCase):
             "Union": Union, "Optional": Optional, "asyncio": asyncio,
             "_portable_runtime_paths": None, "_make_process_key": lambda task_id, name, owner: "running",
             "logger": logger,
+            "serialize_start": lambda callback: callback,
         }
         exec(compile(ast.Module(body=[node], type_ignores=[]), str(source), "exec"), namespace)
         update_status = AsyncMock()

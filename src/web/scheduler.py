@@ -197,7 +197,9 @@ async def run_single_task(
 ):
     """由调度器触发的任务执行入口。"""
     from src.log_operations import begin_operation, finish_operation
+    from src.monitor_browser_control import prepare_browser_control, bind_browser_control, hub as browser_control_hub
     operation_id = None
+    browser_control = None
     if _portable_runtime_paths is not None:
         from src.portable.web_runtime import register_portable_background_task, portable_scheduler_start_allowed
         if not portable_scheduler_start_allowed():
@@ -266,6 +268,7 @@ async def run_single_task(
             except Exception:
                 pass
 
+        browser_control = await prepare_browser_control(child_env, owner_id, task_name)
         portable_child_env = portable_worker_environment(child_env)
         if portable_child_env is not None:
             child_env = portable_child_env
@@ -280,6 +283,7 @@ async def run_single_task(
             cwd=str(_portable_runtime_paths.data_root) if _portable_runtime_paths is not None else None,
         )
 
+        bind_browser_control(browser_control, process)
         process._log_operation_id = operation_id
         process._workflow_session_id = workflow_session
         try:
@@ -312,6 +316,7 @@ async def run_single_task(
                         extra={"event": "task_failed", "task_id": str(task_id), "task_name": task_name, "owner_id": owner_id, "operation_id": operation_id}
                     )
             finally:
+                browser_control_hub.release(browser_control)
                 await workflow_integration.close_safely(owner_id, workflow_session, "定时采集进程结束")
                 await update_task_running_status(
                     process_key if owner_id else task_id,
@@ -347,6 +352,7 @@ async def run_single_task(
             start_recorded.set()
 
     except Exception as e:
+        browser_control_hub.release(browser_control)
         from src.dify_mardi.integration import close_safely
         await close_safely(owner_id, workflow_session, "定时采集启动失败", failed=True)
         finish_operation(operation_id, result="定时采集启动或状态记录失败")

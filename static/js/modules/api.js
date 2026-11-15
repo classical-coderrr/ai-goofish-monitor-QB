@@ -1,4 +1,18 @@
 // --- API 函数 ---
+async function requestMonitorBrowserWindows(open = false) {
+    try {
+        const response = await fetch('/api/tasks/browser-windows' + (open ? '/open' : ''), {
+            method: open ? 'POST' : 'GET',
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || '无法打开监控浏览器');
+        return data;
+    } catch (error) {
+        console.error('监控浏览器请求失败:', error);
+        throw error;
+    }
+}
+
 async function fetchNotificationSettings() {
     try {
         const response = await fetch('/api/settings/notifications');

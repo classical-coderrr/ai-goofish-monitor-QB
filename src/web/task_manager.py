@@ -414,6 +414,7 @@ async def start_task_process(
 ):
     """启动任务子进程。"""
     from src.log_operations import begin_operation, finish_operation
+    from src.monitor_browser_control import prepare_browser_control, bind_browser_control, hub as browser_control_hub
     process_key = _make_process_key(task_id, task_name, owner_id)
     existing_process = fetcher_processes.get(process_key)
     if existing_process and existing_process.returncode is None:
@@ -426,6 +427,7 @@ async def start_task_process(
     runtime_config_path = None
     operation_id = None
     workflow_session = None
+    browser_control = None
     try:
         from src.dify_mardi import integration as workflow_integration
         try:
@@ -461,6 +463,7 @@ async def start_task_process(
             except Exception:
                 pass
 
+        browser_control = await prepare_browser_control(child_env, owner_id, task_name)
         portable_child_env = portable_worker_environment(child_env)
         if portable_child_env is not None:
             child_env = portable_child_env
@@ -475,6 +478,7 @@ async def start_task_process(
             cwd=str(_portable_runtime_paths.data_root) if _portable_runtime_paths is not None else None,
         )
 
+        bind_browser_control(browser_control, process)
         process._log_operation_id = operation_id
         process._workflow_session_id = workflow_session
         try:
@@ -501,6 +505,7 @@ async def start_task_process(
                     extra={"event": "task_ended", "task_name": task_name, "owner_id": owner_id, "operation_id": operation_id},
                 )
             finally:
+                browser_control_hub.release(browser_control)
                 await workflow_integration.close_safely(owner_id, workflow_session, "采集进程结束")
                 await update_task_running_status(
                     process_key if owner_id else task_id,
@@ -531,8 +536,10 @@ async def start_task_process(
         finally:
             start_recorded.set()
     except HTTPException:
+        browser_control_hub.release(browser_control)
         raise
     except Exception as exc:
+        browser_control_hub.release(browser_control)
         from src.dify_mardi.integration import close_safely
         await close_safely(owner_id, workflow_session, "采集启动失败", failed=True)
         finish_operation(operation_id, result="采集启动或状态记录失败")
@@ -1059,6 +1066,47 @@ async def update_task_api(task_id: int, task_update: TaskUpdate, background_task
         raise HTTPException(status_code=500, detail="写入配置文件失败。")
     await _refresh_local_scheduler()
     return {"message": "任务更新成功。", "task": task_model}
+
+
+async def _running_browser_tasks(request: Request):
+    owner_id = _get_owner_id(request)
+    if is_multi_user_mode() and not owner_id:
+        raise HTTPException(status_code=401, detail="请先登录")
+    from src.web.main import fetcher_processes
+    try:
+        tasks = get_storage().get_tasks(owner_id=owner_id) if owner_id else await _load_local_tasks()
+    except Exception as exc:
+        logger.error("读取监控浏览器任务列表失败：%s", type(exc).__name__)
+        raise HTTPException(status_code=500, detail="读取任务列表失败，请稍后重试") from exc
+    running = []
+    for index, task in enumerate(tasks):
+        name = task.get("task_name", "")
+        process = fetcher_processes.get(_make_process_key(index, name, owner_id))
+        if process is not None and process.returncode is None:
+            running.append((name, process))
+    return owner_id, running
+
+
+@router.get("/api/tasks/browser-windows")
+async def get_task_browser_windows(request: Request):
+    from src.monitor_browser_control import desktop_available
+    _, running = await _running_browser_tasks(request)
+    supported = desktop_available()
+    return {"supported": supported, "running_count": len(running),
+            "reason": "" if supported else "开启浏览器仅支持 Windows 本地桌面，Docker 等环境不可用"}
+
+
+@router.post("/api/tasks/browser-windows/open")
+async def open_task_browser_windows(request: Request):
+    from src.monitor_browser_control import desktop_available
+    from src.web.monitor_browsers import browser_windows
+    if not desktop_available():
+        raise HTTPException(status_code=409, detail="当前环境不支持开启浏览器，仅支持 Windows 本地桌面")
+    owner_id, running = await _running_browser_tasks(request)
+    results = await asyncio.gather(*(browser_windows.open_process(owner_id, name, process) for name, process in running))
+    succeeded = sum(item["status"] in {"opened", "focused"} for item in results)
+    return {"results": results, "succeeded": succeeded, "failed": len(results) - succeeded,
+            "message": "当前没有正在运行的监控任务" if not results else f"已打开或显示 {succeeded} 个任务浏览器"}
 
 
 @router.post("/api/tasks/start/{task_id}")

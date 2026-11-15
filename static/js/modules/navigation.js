@@ -207,6 +207,7 @@ async function navigateTo(hash) {
 
 
         if (sectionId === 'tasks') {
+            initializeMonitorBrowserButton();
             const container = document.getElementById('tasks-table-container');
             const refreshTasks = async () => {
                 if (isTaskReordering) return;

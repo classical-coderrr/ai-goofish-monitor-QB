@@ -223,6 +223,9 @@ def test_portable_environment_retains_task_preference(monkeypatch, tmp_path):
 @pytest.mark.parametrize('scheduled', [False, True])
 @pytest.mark.parametrize('read_failure', [False, True])
 def test_both_actual_launch_functions_inject_current_owner_in_real_child(store, monkeypatch, scheduled, read_failure):
+    from unittest.mock import AsyncMock
+    from src.dify_mardi import integration
+    monkeypatch.setattr(integration, 'prepare', AsyncMock(return_value=None))
     source = Path('src/web/scheduler.py' if scheduled else 'src/web/task_manager.py')
     name = 'run_single_task' if scheduled else 'start_task_process'
     function = next(node for node in ast.parse(source.read_text(encoding='utf-8')).body
@@ -247,6 +250,7 @@ def test_both_actual_launch_functions_inject_current_owner_in_real_child(store, 
         outputs.append(json.loads(stdout.decode('utf-8')))
     code = "import os,json;print(json.dumps([os.getenv('GOOFISH_OWNER_ID'),os.getenv('GOOFISH_RUN_HEADLESS')]))"
     namespace = {'asyncio': asyncio, 'os': os, 'sys': sys, 'HTTPException': HTTPException,
+        'serialize_start': lambda callback: callback,
         'logger': logging.getLogger('synthetic.launch'), '_portable_runtime_paths': None,
         '_make_process_key': lambda task_id, *_: task_id, '_build_runtime_task_config': build,
         '_apply_owner_ai_env_overrides': lambda *_: None,

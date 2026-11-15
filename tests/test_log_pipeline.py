@@ -361,6 +361,7 @@ def test_launch_paths_drain_before_exit_even_if_start_status_fails(writer, sched
     child = "import os; assert os.environ['GOOFISH_MANAGED_LOGGING']=='1'; print('启动输出'); raise RuntimeError('末尾报错')"
     namespace = {
         "asyncio": asyncio, "os": os, "sys": sys, "HTTPException": HTTPException,
+        "serialize_start": lambda callback: callback,
         "_portable_runtime_paths": None, "logger": logging.getLogger("launch-test"),
         "_make_process_key": lambda task_id, task_name, owner: task_id,
         "portable_worker_command": lambda *args: [sys.executable, "-B", "-u", "-c", child],

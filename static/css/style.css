@@ -355,6 +355,19 @@ h2 {
     padding: 0;
 }
 
+#tasks-section .section-header {
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.task-header-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-left: auto;
+    max-width: 100%;
+}
+
 .primary-btn {
     background-color: #1890ff;
     color: #fff;
