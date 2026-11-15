@@ -29,7 +29,6 @@ const GROUP_CODE_LABELS = {
 
 const PAGE_LABELS = {
     tasks: '任务管理',
-    'prompt-workflow': '提示词生成工作流',
     accounts: '账号管理',
     scheduled: '定时任务',
     results: '结果查看',
@@ -95,7 +94,6 @@ function renderGroupBadges(groupList) {
 function getPagePermissionCategory(pageName) {
     const map = {
         tasks: 'tasks',
-        'prompt-workflow': 'tasks',
         scheduled: 'tasks',
         results: 'results',
         logs: 'results',

@@ -30,7 +30,6 @@ from src.web.article_recognition import router as recognition_router, startup_re
 from src.web.settings_manager import router as settings_router
 from src.web.notification_manager_v2 import router as notification_router
 from src.web.ai_manager import router as ai_router
-from src.web.prompt_workflow_api import router as workflow_router, startup_workflows, shutdown_workflows
 from src.web.account_manager import router as account_router
 from src.web.bayes_api import router as bayes_router
 from src.web.mendao_query import router as mendao_query_router
@@ -197,7 +196,6 @@ async def lifespan(app: FastAPI):
         # before this business application can start.  The legacy entry points
         # cannot acquire this state by importing the module.
         await portable_runtime_startup()
-        await startup_workflows()
         await startup_recognition()
         await dewu_comparison.startup()
         try:
@@ -206,7 +204,6 @@ async def lifespan(app: FastAPI):
             await duplicate_review_jobs.shutdown()
             await dewu_comparison.shutdown()
             await shutdown_recognition()
-            await shutdown_workflows()
             await portable_runtime_shutdown()
             await drain_monitors()
             await asyncio.to_thread(flush_logs)
@@ -232,7 +229,6 @@ async def lifespan(app: FastAPI):
     else:
         await _ensure_scheduler_started(reason="startup")
 
-    await startup_workflows()
     await startup_recognition()
     await dewu_comparison.startup()
     await dify_integration.startup()
@@ -242,7 +238,6 @@ async def lifespan(app: FastAPI):
         await duplicate_review_jobs.shutdown()
         await dewu_comparison.shutdown()
         await shutdown_recognition()
-        await shutdown_workflows()
         await dify_integration.shutdown()
 
         if scheduler.running:
@@ -549,7 +544,6 @@ app.include_router(recognition_router)
 app.include_router(settings_router)
 app.include_router(notification_router)
 app.include_router(ai_router)
-app.include_router(workflow_router)
 app.include_router(account_router)
 app.include_router(bayes_router)
 app.include_router(mendao_query_router)

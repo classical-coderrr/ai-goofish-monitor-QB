@@ -134,7 +134,6 @@ async function ensureNavPagePermissionsLoaded() {
 async function navigateTo(hash) {
     const requestRevision = ++navRequestRevision;
     if (typeof deactivateLogsView === 'function') deactivateLogsView();
-    if (typeof deactivatePromptWorkflowView === 'function') deactivatePromptWorkflowView();
     if (articleRecognitionRefreshInterval) {
         clearInterval(articleRecognitionRefreshInterval);
         articleRecognitionRefreshInterval = null;
@@ -160,6 +159,10 @@ async function navigateTo(hash) {
     applyNavigationPermissions();
 
     let rawSectionId = hash.substring(1) || 'tasks';
+    if (rawSectionId === 'prompt-workflow') {
+        rawSectionId = 'tasks';
+        window.history.replaceState(null, '', '#tasks');
+    }
     if (['result-cleaning', 'duplicate-review'].includes(rawSectionId)) {
         rawSectionId = 'product-cleaning';
         window.history.replaceState(null, '', '#product-cleaning');
@@ -217,8 +220,6 @@ async function navigateTo(hash) {
             taskRefreshInterval = setInterval(refreshTasks, 5000);
         } else if (sectionId === 'excel-tasks') {
             if (typeof DifyDelivery !== 'undefined') await DifyDelivery.refresh();
-        } else if (sectionId === 'prompt-workflow') {
-            await initializePromptWorkflowView();
         } else if (sectionId === 'results') {
             await initializeResultsView();
         } else if (sectionId === 'article-recognition') {
