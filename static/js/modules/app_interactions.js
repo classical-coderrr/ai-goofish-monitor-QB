@@ -1305,6 +1305,8 @@ function initAppInteractions(mainContent) {
     const editTaskModal = document.getElementById('edit-task-modal');
     if (editTaskModal) {
         let originalEditCriteriaContent = null;
+        let editLoadContext = null;
+        let editCloseTimer = null;
         const closeBtn = document.getElementById('close-edit-task-modal-btn');
         const cancelBtn = document.getElementById('cancel-edit-task-btn');
         const saveBtn = document.getElementById('save-edit-task-btn');
@@ -1313,8 +1315,14 @@ function initAppInteractions(mainContent) {
         document.getElementById('edit-exclude-keywords')?.addEventListener('input', syncEditKeywordExclusion);
 
         const closeEditTaskModal = () => {
+            if (editLoadContext) {
+                editLoadContext.active = false;
+                editLoadContext.controller.abort();
+                clearTimeout(editLoadContext.timeout);
+            }
             editTaskModal.classList.remove('visible');
-            setTimeout(() => {
+            clearTimeout(editCloseTimer);
+            editCloseTimer = setTimeout(() => {
                 editTaskModal.style.display = 'none';
                 form.reset();
                 syncEditKeywordExclusion();
@@ -1338,12 +1346,13 @@ function initAppInteractions(mainContent) {
         });
 
         // 加载账号选择器
-        async function loadEditAccountSelector(selectedAccount = '') {
+        async function loadEditAccountSelector(selectedAccount = '', context) {
             try {
                 const selector = document.getElementById('edit-bound-account');
                 if (!selector) return;
 
-                const accounts = await fetchAccounts();
+                const accounts = await context.json('/api/accounts');
+                if (!context.isCurrent()) return;
 
                 selector.innerHTML = '<option value="">不限（使用默认登录状态）</option>';
 
@@ -1358,6 +1367,10 @@ function initAppInteractions(mainContent) {
                         selector.appendChild(option);
                     });
                 }
+                if (selectedAccount && !Array.from(selector.options).some(option => option.value === selectedAccount)) {
+                    selector.add(new Option(`原绑定账号：${selectedAccount}`, selectedAccount));
+                }
+                selector.value = selectedAccount;
 
                 // 更新颜色
                 updateEditAccountColor(selectedAccount);
@@ -1367,7 +1380,7 @@ function initAppInteractions(mainContent) {
                     updateEditAccountColor(this.value);
                 };
             } catch (error) {
-                console.error('无法加载账号列表:', error);
+                throw error;
             }
         }
 
@@ -1385,6 +1398,8 @@ function initAppInteractions(mainContent) {
 
         // 保存编辑
         saveBtn.addEventListener('click', async () => {
+            const savingContext = editLoadContext;
+            if (!savingContext?.isCurrent() || saveBtn.disabled) return;
             const taskId = document.getElementById('edit-task-id').value;
             const btnText = saveBtn.querySelector('.btn-text');
             const spinner = saveBtn.querySelector('.spinner');
@@ -1441,6 +1456,16 @@ function initAppInteractions(mainContent) {
                     : `prompts/${referenceFile}`;
             }
 
+            // 未加载或加载失败的选项不参与本次更新，保留后端的原设置。
+            const sectionFields = {
+                account: ['bound_account'], reference: ['ai_prompt_base_file'],
+                bayes: ['bayes_profile'], region: ['region'],
+                workflow: ['workflow_binding'],
+            };
+            for (const section of savingContext.unavailable) {
+                for (const field of sectionFields[section] || []) delete data[field];
+            }
+
             const criteriaFile = editTaskModal.dataset.criteriaFile || '';
             const criteriaMatch = criteriaFile.match(/^criteria[\\/](.+)$/i);
             const criteriaTextarea = document.getElementById('edit-criteria-content');
@@ -1475,10 +1500,10 @@ function initAppInteractions(mainContent) {
                             }
                             throw new Error(errorData.detail || 'AI标准保存失败');
                         }
-                        originalEditCriteriaContent = criteriaContent;
+                        if (savingContext.isCurrent()) originalEditCriteriaContent = criteriaContent;
                     }
 
-                    closeEditTaskModal();
+                    if (savingContext.isCurrent()) closeEditTaskModal();
                     // 刷新任务列表
                     const tasks = await fetchTasks();
                     renderTasksInto(document.getElementById('tasks-table-container'), tasks);
@@ -1493,14 +1518,70 @@ function initAppInteractions(mainContent) {
                     : `保存失败: ${error.message}`;
                 Notification.error(message);
             } finally {
-                saveBtn.disabled = false;
-                if (btnText) btnText.textContent = '保存更改';
-                if (spinner) spinner.style.display = 'none';
+                if (editLoadContext === savingContext) {
+                    saveBtn.disabled = false;
+                    if (btnText) btnText.textContent = '保存更改';
+                    if (spinner) spinner.style.display = 'none';
+                }
             }
         });
 
         // 全局函数：打开编辑任务模态框
         window.openEditTaskModal = async function (taskData, taskId) {
+            clearTimeout(editCloseTimer);
+            if (editLoadContext) {
+                editLoadContext.active = false;
+                editLoadContext.controller.abort();
+                clearTimeout(editLoadContext.timeout);
+            }
+            const context = {
+                active: true, controller: new AbortController(),
+                unavailable: new Set(), pending: new Set(),
+                isCurrent: () => editLoadContext === context && context.active,
+                async json(url) {
+                    const response = await fetch(url, {signal: context.controller.signal});
+                    if (!response.ok) throw new Error('加载选项失败，请重新打开重试');
+                    return response.json();
+                },
+            };
+            editLoadContext = context;
+            const loadingStatus = document.getElementById('edit-options-status');
+            const updateLoadingStatus = () => {
+                if (!context.isCurrent() || !loadingStatus) return;
+                const failed = context.unavailable.size - context.pending.size;
+                loadingStatus.textContent = context.pending.size
+                    ? '正在加载选项，可先编辑基本设置；尚未加载的设置会保留原值。'
+                    : failed ? '部分选项加载失败，已保留原设置；重新打开可重试。' : '';
+                loadingStatus.hidden = !loadingStatus.textContent;
+            };
+            context.run = async (name, ids, load) => {
+                context.unavailable.add(name);
+                context.pending.add(name);
+                const controls = ids.map(id => document.getElementById(id)).filter(Boolean);
+                controls.forEach(control => {control.disabled = true; control.title = '正在加载…';});
+                updateLoadingStatus();
+                try {
+                    await load();
+                    if (!context.isCurrent()) return;
+                    context.unavailable.delete(name);
+                    controls.forEach(control => {control.disabled = false; control.title = '';});
+                    if (name === 'region') {
+                        document.getElementById('edit-region-city').disabled = isMunicipality(document.getElementById('edit-region-province').value);
+                    }
+                } catch (error) {
+                    if (!context.isCurrent()) return;
+                    console.error(`加载任务编辑选项失败（${name}）:`, error);
+                    controls.forEach(control => {control.title = '加载失败，保留原设置；重新打开可重试。';});
+                } finally {
+                    context.pending.delete(name);
+                    updateLoadingStatus();
+                }
+            };
+            context.timeout = setTimeout(() => context.controller.abort(), 15000);
+            saveBtn.disabled = false;
+            saveBtn.querySelector('.btn-text').textContent = '保存更改';
+            saveBtn.querySelector('.spinner').style.display = 'none';
+            originalEditCriteriaContent = null;
             editTaskModal.dataset.criteriaFile = taskData.ai_prompt_criteria_file || '';
             // 填充表单
             document.getElementById('edit-task-id').value = taskId;
@@ -1525,47 +1606,52 @@ function initAppInteractions(mainContent) {
             syncEditKeywordExclusion();
             document.getElementById('edit-image-prefilter-requirement').value = taskData.image_prefilter_requirement || '图片中清楚展示红色吊牌';
             document.getElementById('edit-ai-recommendation-enabled').checked = taskData.ai_recommendation_enabled !== false;
-            await loadDifyWorkflowOptions(taskData.workflow_binding || {});
             document.getElementById('edit-strict-selected').checked = taskData.strict_selected || false;
             document.getElementById('edit-resale').checked = taskData.resale || false;
             document.getElementById('edit-new-publish-option').value = taskData.new_publish_option || '';
-            await setupRegionSelectors({
-                provinceId: 'edit-region-province',
-                cityId: 'edit-region-city',
-                districtId: 'edit-region-district',
-                regionValue: taskData.region || ''
-            });
-
-            // 加载账号选择器并选中当前绑定的账号
-            await loadEditAccountSelector(taskData.bound_account || '');
-
-            // 加载参考文件选择器
-            await loadEditReferenceFileSelector(taskData.ai_prompt_base_file || '');
-
-            // 加载 Bayes 参数选择器
-            await loadEditBayesProfileSelector(taskData.bayes_profile || 'bayes_v1');
-
-            // 加载当前AI标准信息
-            await loadEditCriteriaInfo(taskData);
+            for (const [id, value] of [
+                ['edit-bound-account', taskData.bound_account || ''],
+                ['edit-reference-file-selector', String(taskData.ai_prompt_base_file || '').replace(/^prompts[\\/]/i, '')],
+                ['edit-bayes-profile', taskData.bayes_profile || 'bayes_v1'],
+                ...['province', 'city', 'district'].map((part, index) => [`edit-region-${part}`, (taskData.region || '').split('/')[index] || '']),
+            ]) {
+                const selector = document.getElementById(id);
+                selector.replaceChildren(new Option(value || '正在加载…', value));
+                selector.value = value;
+            }
+            document.getElementById('edit-criteria-content').value = '';
 
             // 显示模态框
             editTaskModal.style.display = 'flex';
             editTaskModal.style.opacity = '1';
             editTaskModal.style.visibility = 'visible';
-            setTimeout(() => editTaskModal.classList.add('visible'), 10);
+            setTimeout(() => {if (context.isCurrent()) editTaskModal.classList.add('visible');}, 10);
+
+            // 先显示基础表单，再并行加载互不依赖的选项。
+            await Promise.all([
+                context.run('workflow', ['edit-workflow-id', 'edit-workflow-enabled'], () => loadDifyWorkflowOptions(taskData.workflow_binding || {}, context)),
+                context.run('region', ['edit-region-province', 'edit-region-city', 'edit-region-district'], () => setupRegionSelectors({
+                    provinceId: 'edit-region-province', cityId: 'edit-region-city', districtId: 'edit-region-district',
+                    regionValue: taskData.region || '', isCurrent: context.isCurrent, signal: context.controller.signal,
+                })),
+                context.run('account', ['edit-bound-account'], () => loadEditAccountSelector(taskData.bound_account || '', context)),
+                context.run('reference', ['edit-reference-file-selector'], () => loadEditReferenceFileSelector(taskData.ai_prompt_base_file || '', context)),
+                context.run('bayes', ['edit-bayes-profile'], () => loadEditBayesProfileSelector(taskData.bayes_profile || 'bayes_v1', context)),
+                context.run('criteria', ['edit-criteria-content', 'edit-regenerate-criteria-btn'], () => loadEditCriteriaInfo(taskData, context)),
+            ]);
+            clearTimeout(context.timeout);
         };
 
         // 加载编辑模态框参考文件选择器
-        async function loadEditReferenceFileSelector(currentFile = '') {
+        async function loadEditReferenceFileSelector(currentFile = '', context) {
             const selector = document.getElementById('edit-reference-file-selector');
             if (!selector) return;
             const preferredFile = String(currentFile || '').replace(/^prompts[\\/]/i, '').trim();
 
             try {
                 // 获取参考文件列表 - API返回数组格式
-                const response = await fetch('/api/prompts');
-                if (!response.ok) throw new Error('无法获取参考文件列表');
-                const files = await response.json(); // API直接返回数组
+                const files = await context.json('/api/prompts');
+                if (!context.isCurrent()) return;
 
                 selector.innerHTML = '<option value="">保持现有模板</option>';
                 let matchedPreferred = false;
@@ -1585,30 +1671,30 @@ function initAppInteractions(mainContent) {
                 if (!preferredFile) {
                     selector.value = '';
                 } else if (!matchedPreferred) {
-                    const fallback = selector.querySelector('option[value="base_prompt.txt"]');
-                    selector.value = fallback ? fallback.value : '';
+                    selector.add(new Option(`原参考文件：${preferredFile}`, preferredFile));
+                    selector.value = preferredFile;
                 }
             } catch (error) {
-                console.error('加载参考文件列表失败:', error);
-                selector.innerHTML = '<option value="">加载失败</option>';
+                throw error;
             }
         }
 
-        async function loadEditBayesProfileSelector(currentProfile = '') {
+        async function loadEditBayesProfileSelector(currentProfile = '', context) {
             const selector = document.getElementById('edit-bayes-profile');
             if (!selector) return;
             try {
-                const rawProfiles = await fetchBayesProfiles();
+                const rawProfiles = await context.json('/api/bayes');
+                if (!context.isCurrent()) return;
                 const profiles = buildBayesProfileList(rawProfiles, true);
+                if (currentProfile && !profiles.includes(currentProfile)) profiles.push(currentProfile);
                 renderBayesProfileOptions(selector, profiles, currentProfile);
             } catch (error) {
-                console.error('加载Bayes文件列表失败:', error);
-                renderBayesProfileOptions(selector, buildBayesProfileList([], true), currentProfile || 'bayes_v1');
+                throw error;
             }
         }
 
         // 加载当前AI标准信息
-        async function loadEditCriteriaInfo(taskData) {
+        async function loadEditCriteriaInfo(taskData, context) {
             const statusText = document.getElementById('edit-criteria-status-text');
             const descTextarea = document.getElementById('edit-task-description');
             const criteriaTextarea = document.getElementById('edit-criteria-content');
@@ -1661,18 +1747,15 @@ function initAppInteractions(mainContent) {
                         : criteriaFile;
 
                     // 使用 /api/criteria/{filename} 获取criteria内容
-                    const response = await fetch(`/api/criteria/${encodeURIComponent(filename)}`);
-                    if (response.ok) {
-                        const data = await response.json();
+                    const data = await context.json(`/api/criteria/${encodeURIComponent(filename)}`);
+                    if (context.isCurrent()) {
                         const content = typeof data.content === 'string' ? data.content : '';
                         criteriaTextarea.value = content;
                         originalEditCriteriaContent = criteriaTextarea.value;
-                    } else {
-                        criteriaTextarea.value = '(无法加载)';
                     }
                 } catch (error) {
-                    console.error('加载criteria失败:', error);
-                    criteriaTextarea.value = '(加载失败)';
+                    if (context.isCurrent()) criteriaTextarea.value = '(加载失败，保留原AI标准)';
+                    throw error;
                 }
             } else {
                 criteriaTextarea.value = '(尚未生成AI标准)';
@@ -1706,6 +1789,7 @@ function initAppInteractions(mainContent) {
         const editPreviewBtn = document.getElementById('edit-preview-reference-btn');
         if (editPreviewBtn) {
             editPreviewBtn.addEventListener('click', async () => {
+                const previewContext = editLoadContext;
                 const selector = document.getElementById('edit-reference-file-selector');
                 const previewContainer = document.getElementById('edit-reference-preview-container');
                 const previewPre = document.getElementById('edit-reference-file-preview');
@@ -1721,9 +1805,12 @@ function initAppInteractions(mainContent) {
                     if (!response.ok) throw new Error('无法获取文件内容');
                     const data = await response.json();
 
+                    if (!previewContext?.isCurrent()) return;
+
                     previewPre.textContent = data.content || '(空文件)';
                     previewContainer.style.display = 'block';
                 } catch (error) {
+                    if (!previewContext?.isCurrent()) return;
                     console.error('预览失败:', error);
                     previewPre.textContent = '加载失败: ' + error.message;
                     previewContainer.style.display = 'block';
@@ -1735,6 +1822,7 @@ function initAppInteractions(mainContent) {
         const editRegenerateBtn = document.getElementById('edit-regenerate-criteria-btn');
         if (editRegenerateBtn) {
             editRegenerateBtn.addEventListener('click', async () => {
+                const generatingContext = editLoadContext;
                 const taskId = document.getElementById('edit-task-id').value;
                 if (!taskId) {
                     Notification.info('无法获取任务ID');
@@ -1761,7 +1849,7 @@ function initAppInteractions(mainContent) {
                         Notification.success(result.message || 'AI标准生成完成');
 
                         // 关闭模态框并刷新任务列表
-                        closeEditTaskModal();
+                        if (generatingContext?.isCurrent()) closeEditTaskModal();
                         const tasks = await fetchTasks();
                         renderTasksInto(document.getElementById('tasks-table-container'), tasks);
                     } else {
@@ -1772,8 +1860,10 @@ function initAppInteractions(mainContent) {
                     console.error('生成失败:', error);
                     Notification.error('生成失败: ' + error.message);
                 } finally {
-                    editRegenerateBtn.disabled = false;
-                    editRegenerateBtn.textContent = originalBtnText;
+                    if (editLoadContext === generatingContext) {
+                        editRegenerateBtn.disabled = false;
+                        editRegenerateBtn.textContent = originalBtnText;
+                    }
                 }
             });
         }
@@ -1782,7 +1872,10 @@ function initAppInteractions(mainContent) {
     // 初始化任务表格账号单元格点击事件
 }
 
-async function loadDifyWorkflowOptions(binding = {}) {
+let difyOptionsRequest = 0;
+async function loadDifyWorkflowOptions(binding = {}, context) {
+    const requestId = ++difyOptionsRequest;
+    const isCurrent = () => requestId === difyOptionsRequest && (!context || context.isCurrent());
     const select = document.getElementById('edit-workflow-id');
     const enabled = document.getElementById('edit-workflow-enabled');
     const status = document.getElementById('edit-workflow-status');
@@ -1790,6 +1883,10 @@ async function loadDifyWorkflowOptions(binding = {}) {
     if (!select || !enabled || !status || !link) return;
     enabled.checked = binding.enabled === true;
     select.replaceChildren(new Option('请选择已发布的单商品工作流', ''));
+    if (binding.workflow_id) {
+        select.add(new Option('原绑定工作流（正在检查）', binding.workflow_id));
+        select.value = binding.workflow_id;
+    }
     const update = () => {
         const option = select.selectedOptions[0];
         const target = option?.dataset.studioUrl || '';
@@ -1802,11 +1899,33 @@ async function loadDifyWorkflowOptions(binding = {}) {
     };
     select.onchange = update;
     enabled.onchange = update;
+    update();
     status.textContent = '正在检查 Dify 工作流…';
+    document.getElementById('edit-workflow-retry').onclick = async () => {
+        if (!isCurrent() || context?.pending.has('workflow')) return;
+        try {
+            const response = await fetch('/api/dify-workflows/runtime/retry', {method:'POST', signal: context?.controller.signal});
+            if (!isCurrent()) return;
+            if (!response.ok) throw new Error('启动环境失败');
+            status.textContent = '已请求检查并启动环境，请稍后重新检查。';
+            setTimeout(() => {
+                if (!isCurrent() || context?.pending.has('workflow')) return;
+                const reload = () => loadDifyWorkflowOptions({enabled:enabled.checked, workflow_id:select.value}, context);
+                if (context) context.run('workflow', ['edit-workflow-id', 'edit-workflow-enabled'], reload);
+                else reload().catch(error => console.error('重新检查 Dify 工作流失败:', error));
+            }, 4000);
+        } catch (error) {
+            if (!isCurrent()) return;
+            console.error('启动 Dify 环境失败:', error);
+            status.textContent = error.message;
+        }
+    };
     try {
-        const response = await fetch('/api/dify-workflows');
+        const response = await fetch('/api/dify-workflows', {signal: context?.controller.signal});
         const data = await response.json();
+        if (!isCurrent()) return;
         if (!response.ok) throw new Error(data.detail || 'Dify环境未就绪');
+        select.replaceChildren(new Option('请选择已发布的单商品工作流', ''));
         for (const item of data.items) {
             const option = new Option(item.name, item.id);
             option.dataset.studioUrl = item.studio_url;
@@ -1814,23 +1933,14 @@ async function loadDifyWorkflowOptions(binding = {}) {
         }
         status.textContent = data.items.length ? '已连接。提示词只在 Dify 中编辑。' : '尚无符合单商品接入要求的已发布工作流。';
     } catch (error) {
+        if (!isCurrent()) return;
         console.error('检查 Dify 工作流失败:', error);
-        status.textContent = error.message;
+        status.textContent = '工作流列表加载失败，保留原绑定；可检查环境或重新打开重试。';
+        if (context) throw error;
     }
     if (binding.workflow_id && !Array.from(select.options).some(option => option.value === binding.workflow_id)) {
         select.add(new Option('原绑定工作流（环境暂未就绪）', binding.workflow_id));
     }
     select.value = binding.workflow_id || '';
     update();
-    document.getElementById('edit-workflow-retry').onclick = async () => {
-        try {
-            const response = await fetch('/api/dify-workflows/runtime/retry', {method:'POST'});
-            if (!response.ok) throw new Error('启动环境失败');
-            status.textContent = '已请求检查并启动环境，请稍后重新检查。';
-            setTimeout(() => loadDifyWorkflowOptions({enabled:enabled.checked, workflow_id:select.value}), 4000);
-        } catch (error) {
-            console.error('启动 Dify 环境失败:', error);
-            status.textContent = error.message;
-        }
-    };
 }

@@ -2,6 +2,7 @@
 
 import copy
 import time
+import threading
 
 from .common import digest, identity
 from .deploy import Console
@@ -46,41 +47,59 @@ def contract(graph):
 class Catalog:
     def __init__(self):
         self.cache = {}
+        self._list_cache = None
+        self._lock = threading.RLock()
 
     def get(self, app_id, refresh=False):
         identity(app_id)
-        cached = self.cache.get(app_id)
-        if cached and not refresh and time.monotonic() - cached[0] < 5:
-            return cached[1]
-        console = Console()
-        try:
-            prefix = "/apps/" + app_id
-            app = console.request("GET", prefix)
-            published = console.request("GET", prefix + "/workflows/publish")
-            server = console.request("GET", prefix + "/server")
-            defaults, structure = contract(published["graph"])
-            if server.get("status") != "active":
-                raise ValueError("请先在 Dify 发布并启用工作流 MCP 服务")
-            value = {"id": app_id, "name": app["name"], "defaults": defaults, "structure": structure,
-                     "bridge_analysis": any("/phases" in n["data"].get("url", "") for n in published["graph"]["nodes"]),
-                     "version": published["id"], "studio_url": console.base + prefix.replace("/apps/", "/app/") + "/workflow",
-                     "mcp_url": console.base + "/mcp/server/" + server["server_code"] + "/mcp"}
-            self.cache[app_id] = (time.monotonic(), value)
-            return value
-        finally:
-            console.session.close()
+        with self._lock:
+            cached = self.cache.get(app_id)
+            if cached and not refresh and time.monotonic() - cached[0] < 5:
+                return cached[1]
+            console = Console()
+            try:
+                return self._read(console, app_id)
+            finally:
+                console.session.close()
+
+    def _read(self, console, app_id):
+        prefix = "/apps/" + app_id
+        app = console.request("GET", prefix)
+        published = console.request("GET", prefix + "/workflows/publish")
+        defaults, structure = contract(published["graph"])
+        server = console.request("GET", prefix + "/server")
+        if server.get("status") != "active":
+            raise ValueError("请先在 Dify 发布并启用工作流 MCP 服务")
+        value = {"id": app_id, "name": app["name"], "defaults": defaults, "structure": structure,
+                 "bridge_analysis": any("/phases" in n["data"].get("url", "") for n in published["graph"]["nodes"]),
+                 "version": published["id"], "studio_url": console.base + prefix.replace("/apps/", "/app/") + "/workflow",
+                 "mcp_url": console.base + "/mcp/server/" + server["server_code"] + "/mcp"}
+        self.cache[app_id] = (time.monotonic(), value)
+        return value
 
     def list(self):
-        console = Console()
-        try:
-            apps = console.request("GET", "/apps?page=1&limit=100&mode=workflow")["data"]
-        finally:
-            console.session.close()
-        available = []
-        for app in apps:
+        # 仅缓存选择列表；开轮和执行时的 get(..., refresh=True) 始终重新校验画布。
+        # 同时打开多个编辑框时只刷新一次，刷新内共用一个管理会话。
+        with self._lock:
+            if self._list_cache and time.monotonic() - self._list_cache[0] < 45:
+                return copy.deepcopy(self._list_cache[1])
+            console = Console()
             try:
-                entry = self.get(app["id"])
-                available.append({k: entry[k] for k in ("id", "name", "studio_url")})
-            except (ValueError, RuntimeError, KeyError):
-                continue
-        return available
+                apps = console.request("GET", "/apps?page=1&limit=100&mode=workflow")["data"]
+                available = []
+                had_error = False
+                for app in apps:
+                    try:
+                        identity(app["id"])
+                        entry = self._read(console, app["id"])
+                        available.append({k: entry[k] for k in ("id", "name", "studio_url")})
+                    except (ValueError, KeyError):
+                        continue
+                    except RuntimeError:
+                        had_error = True
+                # 暂时失联不缓存成“没有工作流”，下一次打开会重新检查。
+                if not had_error:
+                    self._list_cache = (time.monotonic(), available)
+                return copy.deepcopy(available)
+            finally:
+                console.session.close()

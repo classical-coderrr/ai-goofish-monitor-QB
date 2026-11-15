@@ -33,16 +33,16 @@ function buildRegionValue(province, city, district) {
     return parts.join('/');
 }
 
-async function fetchChinaIndex() {
-    const response = await fetch('/static/china/index.json');
+async function fetchChinaIndex(signal) {
+    const response = await fetch('/static/china/index.json', {signal});
     if (!response.ok) {
         throw new Error('无法加载省份列表');
     }
     return await response.json();
 }
 
-async function fetchChinaProvinceFile(filename) {
-    const response = await fetch(`/static/china/${encodeURIComponent(filename)}`);
+async function fetchChinaProvinceFile(filename, signal) {
+    const response = await fetch(`/static/china/${encodeURIComponent(filename)}`, {signal});
     if (!response.ok) {
         throw new Error('无法加载省份数据');
     }
@@ -127,7 +127,7 @@ function populateSelect(selectEl, items, placeholder) {
 
 }
 
-async function hydrateRegionSelectors({ provinceId, cityId, districtId, regionValue }) {
+async function hydrateRegionSelectors({ provinceId, cityId, districtId, regionValue, isCurrent = () => true, signal }) {
     const provinceSelect = document.getElementById(provinceId);
     const citySelect = document.getElementById(cityId);
     const districtSelect = document.getElementById(districtId);
@@ -135,7 +135,8 @@ async function hydrateRegionSelectors({ provinceId, cityId, districtId, regionVa
     if (!provinceSelect || !citySelect || !districtSelect) return;
 
     const { province, city, district } = parseRegionValue(regionValue);
-    const index = await fetchChinaIndex();
+    const index = await fetchChinaIndex(signal);
+    if (!isCurrent()) return;
     const provinces = index.map(item => item.name);
     populateSelect(provinceSelect, provinces, '省/自治区/直辖市');
 
@@ -151,7 +152,8 @@ async function hydrateRegionSelectors({ provinceId, cityId, districtId, regionVa
     const provinceEntry = index.find(item => item.name === normalizedProvince);
     if (!provinceEntry) return;
 
-    const provinceData = await fetchChinaProvinceFile(provinceEntry.file);
+    const provinceData = await fetchChinaProvinceFile(provinceEntry.file, signal);
+    if (!isCurrent()) return;
     const cities = (provinceData.children || []).map(item => item.name);
     const municipality = isMunicipality(normalizedProvince);
     const cityPlaceholder = municipality ? '市辖区' : '市/地区';
@@ -185,7 +187,7 @@ async function hydrateRegionSelectors({ provinceId, cityId, districtId, regionVa
     districtSelect.value = pickRegionOption(adjustedDistrict, districtOptions) || (allCityLabel || '');
 }
 
-async function setupRegionSelectors({ provinceId, cityId, districtId, regionValue }) {
+async function setupRegionSelectors({ provinceId, cityId, districtId, regionValue, isCurrent = () => true, signal }) {
     const provinceSelect = document.getElementById(provinceId);
     const citySelect = document.getElementById(cityId);
     const districtSelect = document.getElementById(districtId);
@@ -197,7 +199,7 @@ async function setupRegionSelectors({ provinceId, cityId, districtId, regionValu
 
     const loadIndex = async () => {
         if (!indexCache) {
-            indexCache = await fetchChinaIndex();
+            indexCache = await fetchChinaIndex(signal);
         }
         return indexCache;
     };
@@ -210,57 +212,70 @@ async function setupRegionSelectors({ provinceId, cityId, districtId, regionValu
         const index = await loadIndex();
         const entry = index.find(item => item.name === provinceName);
         if (!entry) return null;
-        const data = await fetchChinaProvinceFile(entry.file);
+        const data = await fetchChinaProvinceFile(entry.file, signal);
         provinceDataCache = { name: provinceName, data };
         return data;
     };
 
-    provinceSelect.addEventListener('change', async () => {
+    // 编辑框重复打开时替换本组监听器，避免同一次修改重复请求。
+    provinceSelect.onchange = async () => {
+        if (!isCurrent()) return;
         const provinceName = provinceSelect.value;
         populateSelect(citySelect, [], '市/地区');
         populateSelect(districtSelect, [], '区/县');
         if (!provinceName) return;
-        const provinceData = await loadProvinceData(provinceName);
-        const cities = (provinceData?.children || []).map(item => item.name);
-        const municipality = isMunicipality(provinceName);
-        const allProvinceLabel = buildAllRegionLabel(provinceName);
-        const cityOptions = prependAllOption(cities, allProvinceLabel);
-        populateSelect(citySelect, cityOptions, municipality ? '市辖区' : '市/地区');
-        if (allProvinceLabel) {
-            citySelect.value = allProvinceLabel;
+        try {
+            const provinceData = await loadProvinceData(provinceName);
+            if (!isCurrent() || provinceSelect.value !== provinceName) return;
+            const cities = (provinceData?.children || []).map(item => item.name);
+            const municipality = isMunicipality(provinceName);
+            const allProvinceLabel = buildAllRegionLabel(provinceName);
+            const cityOptions = prependAllOption(cities, allProvinceLabel);
+            populateSelect(citySelect, cityOptions, municipality ? '市辖区' : '市/地区');
+            if (allProvinceLabel) {
+                citySelect.value = allProvinceLabel;
+            }
+            if (municipality) {
+                citySelect.value = allProvinceLabel || (cities[0] || '');
+                citySelect.dispatchEvent(new Event('change'));
+            }
+            toggleMunicipalityUI(citySelect, districtSelect, municipality, municipality ? '市辖区' : '');
+        } catch (error) {
+            if (isCurrent()) console.error('加载省份数据失败:', error);
         }
-        if (municipality) {
-            citySelect.value = allProvinceLabel || (cities[0] || '');
-            citySelect.dispatchEvent(new Event('change'));
-        }
-        toggleMunicipalityUI(citySelect, districtSelect, municipality, municipality ? '市辖区' : '');
-    });
+    };
 
-    citySelect.addEventListener('change', async () => {
+    citySelect.onchange = async () => {
+        if (!isCurrent()) return;
         const provinceName = provinceSelect.value;
         const cityName = citySelect.value;
         populateSelect(districtSelect, [], '区/县');
         if (!provinceName || !cityName) return;
-        const provinceData = await loadProvinceData(provinceName);
-        const rawCities = (provinceData?.children || []).map(item => item.name);
-        const municipality = isMunicipality(provinceName);
-        const allProvinceLabel = buildAllRegionLabel(provinceName);
-        const isAllProvince = cityName === allProvinceLabel;
-        if (!municipality && isAllProvince) {
-            return;
+        try {
+            const provinceData = await loadProvinceData(provinceName);
+            if (!isCurrent() || provinceSelect.value !== provinceName || citySelect.value !== cityName) return;
+            const rawCities = (provinceData?.children || []).map(item => item.name);
+            const municipality = isMunicipality(provinceName);
+            const allProvinceLabel = buildAllRegionLabel(provinceName);
+            const isAllProvince = cityName === allProvinceLabel;
+            if (!municipality && isAllProvince) {
+                return;
+            }
+            const effectiveCityName = (municipality && isAllProvince) ? (rawCities[0] || '') : cityName;
+            const cityEntry = (provinceData?.children || []).find(item => item.name === effectiveCityName);
+            const districts = cityEntry ? (cityEntry.children || []).map(item => item.name) : [];
+            const allCityLabel = buildAllRegionLabel(effectiveCityName);
+            const districtOptions = prependAllOption(districts, allCityLabel);
+            populateSelect(districtSelect, districtOptions, '区/县');
+            if (allCityLabel) {
+                districtSelect.value = allCityLabel;
+            }
+        } catch (error) {
+            if (isCurrent()) console.error('加载城市数据失败:', error);
         }
-        const effectiveCityName = (municipality && isAllProvince) ? (rawCities[0] || '') : cityName;
-        const cityEntry = (provinceData?.children || []).find(item => item.name === effectiveCityName);
-        const districts = cityEntry ? (cityEntry.children || []).map(item => item.name) : [];
-        const allCityLabel = buildAllRegionLabel(effectiveCityName);
-        const districtOptions = prependAllOption(districts, allCityLabel);
-        populateSelect(districtSelect, districtOptions, '区/县');
-        if (allCityLabel) {
-            districtSelect.value = allCityLabel;
-        }
-    });
+    };
 
-    await hydrateRegionSelectors({ provinceId, cityId, districtId, regionValue });
+    await hydrateRegionSelectors({ provinceId, cityId, districtId, regionValue, isCurrent, signal });
 }
 
 async function hydrateAdvancedFilterSelectors(cell, taskData) {

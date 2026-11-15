@@ -5,6 +5,7 @@ import os
 import uuid
 import functools
 import inspect
+from contextlib import asynccontextmanager
 
 import httpx
 
@@ -13,6 +14,17 @@ from .common import CREDENTIALS, PROJECT, load_settings, logger
 _bootstrap = None
 runtime_state = {"status": "idle", "error": ""}
 _start_locks = {}
+_bridge_client = None
+
+
+@asynccontextmanager
+async def _request_client():
+    # Web 生命周期内复用连接；独立脚本仍在本次调用结束时释放客户端。
+    if _bridge_client is not None:
+        yield _bridge_client
+    else:
+        async with httpx.AsyncClient(trust_env=False, timeout=120) as client:
+            yield client
 
 
 def serialize_start(function):
@@ -31,7 +43,7 @@ async def request(owner, path, payload=None):
     if str(owner) != settings["owner_id"]:
         raise PermissionError("当前用户尚未配置自己的 Dify 连接")
     try:
-        async with httpx.AsyncClient(trust_env=False, timeout=120) as client:
+        async with _request_client() as client:
             response = await client.request("POST" if payload is not None else "GET", "http://127.0.0.1:18081/v1/" + path,
                 headers={"Authorization": "Bearer " + settings["token"]}, json=payload)
             data = response.json()
@@ -75,8 +87,10 @@ async def close_safely(owner, run_id, reason, failed=False):
 
 
 async def startup():
-    global _bootstrap
+    global _bootstrap, _bridge_client
     from src.config import PORTABLE_MODE, STORAGE_BACKEND
+    if _bridge_client is None:
+        _bridge_client = httpx.AsyncClient(trust_env=False, timeout=120)
     if PORTABLE_MODE or os.name != "nt" or STORAGE_BACKEND() != "postgres" or not CREDENTIALS.is_file():
         return
     settings = load_settings()
@@ -110,6 +124,15 @@ async def bootstrap():
 
 
 async def shutdown():
-    if _bootstrap and not _bootstrap.done():
-        # 环境启动任务自行收尾，已有 Dify / 数据库服务可能由其他入口共用。
-        await asyncio.gather(_bootstrap, return_exceptions=True)
+    global _bridge_client
+    try:
+        if _bootstrap and not _bootstrap.done():
+            # 环境启动任务自行收尾，已有 Dify / 数据库服务可能由其他入口共用。
+            await asyncio.gather(_bootstrap, return_exceptions=True)
+    finally:
+        client, _bridge_client = _bridge_client, None
+        if client is not None:
+            try:
+                await client.aclose()
+            except httpx.HTTPError:
+                logger.exception("关闭 Dify 连接客户端失败")
