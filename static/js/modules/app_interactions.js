@@ -74,9 +74,9 @@ function validateEditKeywordExclusion() {
     return document.getElementById('edit-exclude-keywords')?.reportValidity() ?? true;
 }
 
-function validateVisualFilterFields(prefix = '') {
-    const enabled = document.getElementById(prefix + 'image-prefilter-enabled');
-    const field = document.getElementById(prefix + 'image-prefilter-requirement');
+function validateVisualFilterFields() {
+    const enabled = document.getElementById('image-prefilter-enabled');
+    const field = document.getElementById('image-prefilter-requirement');
     if (!field) return true;
     field.setCustomValidity(enabled?.checked && !field.value.trim() ? '请填写图片预筛条件' : '');
     return field.reportValidity();
@@ -1451,7 +1451,7 @@ function initAppInteractions(mainContent) {
             const btnText = saveBtn.querySelector('.btn-text');
             const spinner = saveBtn.querySelector('.spinner');
 
-            if (!validateEditKeywordExclusion() || !validateVisualFilterFields('edit-')) return;
+            if (!validateEditKeywordExclusion()) return;
             if (!validateTaskFiltersForm('edit-region-province', 'edit-region-city', 'edit-region-district', 'edit-new-publish-option')) {
                 return;
             }
@@ -1481,8 +1481,6 @@ function initAppInteractions(mainContent) {
                 account_assurance: document.getElementById('edit-account-assurance').checked,
                 super_shop: document.getElementById('edit-super-shop').checked,
                 brand_new: document.getElementById('edit-brand-new').checked,
-                image_prefilter_enabled: document.getElementById('edit-image-prefilter-enabled').checked,
-                image_prefilter_requirement: document.getElementById('edit-image-prefilter-requirement').value.trim() || '图片中清楚展示红色吊牌',
                 ai_recommendation_enabled: document.getElementById('edit-ai-recommendation-enabled').checked,
                 workflow_binding: {enabled: document.getElementById('edit-workflow-enabled').checked, workflow_id: document.getElementById('edit-workflow-id').value || null},
                 strict_selected: document.getElementById('edit-strict-selected').checked,
@@ -1647,11 +1645,9 @@ function initAppInteractions(mainContent) {
             document.getElementById('edit-account-assurance').checked = taskData.account_assurance || false;
             document.getElementById('edit-super-shop').checked = taskData.super_shop || false;
             document.getElementById('edit-brand-new').checked = taskData.brand_new || false;
-            document.getElementById('edit-image-prefilter-enabled').checked = taskData.image_prefilter_enabled === true;
             document.getElementById('edit-exclude-keywords-enabled').checked = taskData.exclude_keywords_enabled === true;
             document.getElementById('edit-exclude-keywords').value = (taskData.exclude_keywords || []).join('\n');
             syncEditKeywordExclusion();
-            document.getElementById('edit-image-prefilter-requirement').value = taskData.image_prefilter_requirement || '图片中清楚展示红色吊牌';
             document.getElementById('edit-ai-recommendation-enabled').checked = taskData.ai_recommendation_enabled !== false;
             document.getElementById('edit-strict-selected').checked = taskData.strict_selected || false;
             document.getElementById('edit-resale').checked = taskData.resale || false;

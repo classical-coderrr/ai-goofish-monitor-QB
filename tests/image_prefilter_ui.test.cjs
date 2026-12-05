@@ -34,20 +34,22 @@ test('创建任务独立提交图片预筛和推荐两个开关', () => {
     assert.equal(result.ai_recommendation_enabled, true);
 });
 
-test('编辑旧任务默认不开图片预筛并保留原推荐能力', () => {
-    const fields = Object.fromEntries(['edit-image-prefilter-enabled', 'edit-image-prefilter-requirement',
-        'edit-ai-recommendation-enabled'].map(name => [name, {}]));
-    const context = vm.createContext({ document: { getElementById: name => fields[name] }, taskData: {} });
+test('编辑任务移除图片预筛表单并保留 AI 推荐和 Dify 工作流入口', () => {
+    const template = readFileSync(join(__dirname, '../templates/index.html'), 'utf8');
+    const editForm = section(template, '<form id="edit-task-form">', '</form>');
+    assert.doesNotMatch(editForm, /图片预筛|image-prefilter/);
+    assert.match(editForm, /id="edit-workflow-enabled"/);
+    assert.match(editForm, /id="edit-workflow-id"/);
+
+    const recommendation = {};
+    const context = vm.createContext({ document: { getElementById: () => recommendation }, taskData: {} });
     const block = interactions.split('\n').filter(line =>
-        line.includes('taskData.') && /edit-(image-prefilter|ai-recommendation)/.test(line)).join('\n');
+        line.includes('taskData.') && line.includes('edit-ai-recommendation-enabled')).join('\n');
     vm.runInContext(block, context);
-    assert.equal(fields['edit-image-prefilter-enabled'].checked, false);
-    assert.equal(fields['edit-ai-recommendation-enabled'].checked, true);
-    context.taskData = { image_prefilter_enabled: true, ai_recommendation_enabled: false,
-        image_prefilter_requirement: '红色吊牌' };
+    assert.equal(recommendation.checked, true);
+    context.taskData = { ai_recommendation_enabled: false };
     vm.runInContext(block, context);
-    assert.equal(fields['edit-image-prefilter-enabled'].checked, true);
-    assert.equal(fields['edit-ai-recommendation-enabled'].checked, false);
+    assert.equal(recommendation.checked, false);
 });
 
 test('图片预筛结果展示具体证据并转义商品内容', () => {

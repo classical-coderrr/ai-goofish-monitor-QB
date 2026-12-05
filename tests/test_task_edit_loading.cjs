@@ -27,6 +27,7 @@ function harness() {
         reset() {this.resets = (this.resets || 0) + 1;}
     }
     const get = id => {
+        if (id.startsWith('edit-image-prefilter-')) return null;
         if (!id.startsWith('edit-') && !['close-edit-task-modal-btn', 'cancel-edit-task-btn', 'save-edit-task-btn'].includes(id)) return null;
         if (!elements.has(id)) elements.set(id, new Element());
         return elements.get(id);
@@ -126,7 +127,9 @@ test('关闭后重新打开，不被旧的关闭延时或加载响应隐藏与�
 
 test('选项加载完成后，修改后的账号、工作流、参数和AI标准正常保存', async () => {
     const h = harness();
-    const pending = h.context.window.openEditTaskModal(task('甲'), 1);
+    const pending = h.context.window.openEditTaskModal({
+        ...task('甲'), image_prefilter_enabled: true, image_prefilter_requirement: '红色吊牌',
+    }, 1);
     await h.settle(); await pending;
     h.get('edit-bound-account').value = '新账号';
     h.get('edit-workflow-id').value = '新工作流';
@@ -135,7 +138,10 @@ test('选项加载完成后，修改后的账号、工作流、参数和AI标准
     const saving = h.get('save-edit-task-btn').events.click();
     await new Promise(setImmediate);
     assert.equal(h.saved[0].data.bound_account, '新账号');
+    assert.equal(h.saved[0].data.workflow_binding.enabled, true);
     assert.equal(h.saved[0].data.workflow_binding.workflow_id, '新工作流');
+    assert.equal(Object.hasOwn(h.saved[0].data, 'image_prefilter_enabled'), false);
+    assert.equal(Object.hasOwn(h.saved[0].data, 'image_prefilter_requirement'), false);
     assert.equal(h.saved[0].data.bayes_profile, '新参数');
     const put = h.requests.find(r => r.options?.method === 'PUT');
     assert.ok(put);
