@@ -99,12 +99,6 @@ def fixture_apply(record, target, **kwargs):
 api.apply_to_task = fixture_apply
 
 # 仅替换调度刷新，避免导入抓取器、日志服务或连接真实用户数据。
-import types
-task_module = types.ModuleType("src.web.task_manager")
-async def refresh_scheduler(): pass
-task_module._refresh_local_scheduler = refresh_scheduler
-sys.modules["src.web.task_manager"] = task_module
-
 task = {"task_name": "模拟卫衣任务", "stable_task_id": str(uuid.uuid4()), "description": "原始需求", "ai_prompt_base_file": "prompts/base_prompt.txt", "ai_prompt_criteria_file": "requirement/fixture.txt", "is_running": False, "generating_ai_criteria": False}
 (Path.cwd() / "config.json").write_text(json.dumps([task], ensure_ascii=False), encoding="utf-8")
 

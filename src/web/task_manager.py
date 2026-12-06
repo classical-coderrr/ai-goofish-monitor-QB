@@ -7,11 +7,10 @@ import signal
 import subprocess
 import sys
 from pathlib import Path
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from typing import Any, Dict, List, Optional, Union
 
 import aiofiles
-from apscheduler.triggers.cron import CronTrigger
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from fastapi.responses import JSONResponse
 
@@ -33,7 +32,6 @@ from src.user_file_store import build_virtual_prompt_path, resolve_virtual_task_
 from src.web.auth import get_current_user, is_multi_user_mode
 from src.web.models import Task, TaskGenerateRequestWithReference, TaskOrderUpdate, TaskUpdate
 from src.keyword_exclusion import KeywordExclusionTaskSettings
-from src.web.scheduler import reload_scheduler_jobs
 from src.dify_mardi.integration import serialize_start
 
 router = APIRouter()
@@ -74,6 +72,8 @@ def _get_owner_id(request: Optional[Request] = None) -> Optional[str]:
 def _normalize_task_dict(task: Dict[str, Any], index: int) -> Dict[str, Any]:
     """补齐任务默认字段，保证前端渲染稳定。"""
     normalized = dict(task or {})
+    normalized.pop("bayes_profile", None)
+    normalized.pop("cron", None)
     if not normalized.get("stable_task_id") and isinstance(normalized.get("id"), str):
         normalized["stable_task_id"] = normalized["id"]
     normalized["id"] = index
@@ -98,7 +98,6 @@ def _normalize_task_dict(task: Dict[str, Any], index: int) -> Dict[str, Any]:
     normalized.setdefault("exclude_keywords", [])
     normalized.setdefault("bound_account", None)
     normalized.setdefault("auto_switch_on_risk", False)
-    normalized["bayes_profile"] = _normalize_bayes_profile_value(normalized.get("bayes_profile"))
     normalized["price_sort_order"] = _normalize_price_sort_order_value(
         normalized.get("price_sort_order"),
         default="desc",
@@ -135,14 +134,6 @@ def _parse_process_key(task_id: Union[int, str]) -> tuple[Optional[str], Optiona
 def _sanitize_task_name(task_name: str) -> str:
     safe_task_name = "".join(c for c in str(task_name or "").replace(" ", "_") if c.isalnum() or c in "_-")
     return safe_task_name or "task"
-
-
-def _normalize_bayes_profile_value(value: Any) -> str:
-    """统一 Bayes 版本格式，内部仅保存不带 .json 的版本号。"""
-    text = str(value or "").strip()
-    if text.endswith(".json"):
-        text = text[:-5]
-    return text or "bayes_v1"
 
 
 def _normalize_price_sort_order_value(value: Any, default: str = "desc") -> str:
@@ -434,7 +425,7 @@ async def start_task_process(
             workflow_session = await workflow_integration.prepare(owner_id, task_name)
         except Exception as error:
             raise HTTPException(status_code=503, detail=str(error)) from error
-        collector_arguments = ["--task-name", task_name, "--start-reason", "manual"]
+        collector_arguments = ["--task-name", task_name]
         cmd = portable_worker_command("collector", collector_arguments) or [
             sys.executable, "-u", "collector.py", *collector_arguments,
         ]
@@ -702,8 +693,6 @@ def _normalize_update_data(update_data: Dict[str, Any]) -> Dict[str, Any]:
         )
     if "region" in normalized:
         normalized["region"] = normalized["region"] or None
-    if "bayes_profile" in normalized:
-        normalized["bayes_profile"] = _normalize_bayes_profile_value(normalized.get("bayes_profile"))
     return normalized
 
 
@@ -759,9 +748,46 @@ async def _clear_stale_generating_flags(tasks: List[Dict[str, Any]], owner_id: O
     return tasks
 
 
-async def _refresh_local_scheduler() -> None:
-    from src.web.main import fetcher_processes, scheduler
-    await reload_scheduler_jobs(scheduler, fetcher_processes, update_task_running_status)
+async def _set_all_tasks_stopped_in_config():
+    """服务启动前统一清理任务运行态（本地/数据库模式）。"""
+    try:
+        if is_multi_user_mode():
+            storage = get_storage()
+            tasks = storage.get_tasks()
+            changed = 0
+            for task in tasks:
+                if task.get("is_running") or task.get("generating_ai_criteria") or task.get("process_pid"):
+                    task["is_running"] = False
+                    task["generating_ai_criteria"] = False
+                    task["process_pid"] = None
+                    storage.save_task(task, owner_id=task.get("owner_id"))
+                    changed += 1
+            if changed:
+                logger.info(
+                    f"数据库模式已重置任务运行状态: {changed} 条",
+                    extra={"event": "tasks_reset_storage", "count": changed}
+                )
+            return
+
+        def reset_flags(tasks: List[Dict[str, Any]]) -> tuple[bool, bool]:
+            changed = any(task.get("is_running") or task.get("generating_ai_criteria")
+                          for task in tasks)
+            if changed:
+                for task in tasks:
+                    task["is_running"] = False
+                    task["generating_ai_criteria"] = False
+            return changed, changed
+
+        changed = await asyncio.to_thread(mutate_local_task_config, Path(CONFIG_FILE),
+                                          reset_flags, create_if_missing=True)
+        if changed:
+            logger.info("本地模式任务状态已重置", extra={"event": "tasks_reset_local"})
+
+    except FileNotFoundError:
+        return
+    except Exception as e:
+        logger.error(f"重置任务状态时出错: {e}", extra={"event": "tasks_reset_error"})
+
 
 @router.get("/api/tasks")
 async def get_tasks(request: Request):
@@ -790,7 +816,6 @@ async def reorder_tasks(payload: TaskOrderUpdate, request: Request):
             raise HTTPException(status_code=400, detail="排序数据不合法")
         ordered_names = [tasks[task_id].get("task_name") for task_id in ordered_ids]
         storage.update_task_order(ordered_names, owner_id=owner_id)
-        await _refresh_local_scheduler()
         return {"message": "任务顺序已更新"}
 
     tasks = await _load_local_tasks()
@@ -803,7 +828,6 @@ async def reorder_tasks(payload: TaskOrderUpdate, request: Request):
     for idx, task in enumerate(reordered):
         task["order"] = idx
     await _save_local_tasks(reordered, original=tasks.original)
-    await _refresh_local_scheduler()
     return {"message": "任务顺序已更新"}
 
 
@@ -840,10 +864,8 @@ async def generate_task(req: TaskGenerateRequestWithReference, request: Request)
         "min_price": req.min_price,
         "max_price": req.max_price,
         "price_sort_order": _normalize_price_sort_order_value(req.price_sort_order, default="desc"),
-        "cron": req.cron,
         "ai_prompt_base_file": reference_file,
         "ai_prompt_criteria_file": requirement_filename,
-        "bayes_profile": _normalize_bayes_profile_value(req.bayes_profile),
         "is_running": False,
         "generating_ai_criteria": False,
         "bound_account": None,
@@ -870,13 +892,11 @@ async def generate_task(req: TaskGenerateRequestWithReference, request: Request)
         created = storage.save_task(task_model.model_dump(), owner_id=owner_id)
         tasks = storage.get_tasks(owner_id=owner_id)
         index = next((idx for idx, t in enumerate(tasks) if t.get("task_name") == created.get("task_name")), 0)
-        await _refresh_local_scheduler()
         return {"message": "AI任务创建成功。", "task": _normalize_task_dict(created, index)}
 
     created_ok = await add_task(task_model)
     if not created_ok:
         raise HTTPException(status_code=500, detail="写入配置文件失败")
-    await _refresh_local_scheduler()
     tasks = await _load_local_tasks()
     index = next((idx for idx, t in enumerate(tasks) if t.get("task_name") == task_model.task_name), len(tasks) - 1)
     return {"message": "AI任务创建成功。", "task": _normalize_task_dict(tasks[index], index)}
@@ -902,13 +922,11 @@ async def create_task(task: Task, request: Request):
         created = storage.save_task(task_model.model_dump(), owner_id=owner_id)
         tasks = storage.get_tasks(owner_id=owner_id)
         index = next((idx for idx, t in enumerate(tasks) if t.get("task_name") == created.get("task_name")), 0)
-        await _refresh_local_scheduler()
         return {"message": "任务创建成功。", "task": _normalize_task_dict(created, index)}
 
     created_ok = await add_task(task_model)
     if not created_ok:
         raise HTTPException(status_code=500, detail="写入配置文件失败")
-    await _refresh_local_scheduler()
     tasks = await _load_local_tasks()
     index = next((idx for idx, t in enumerate(tasks) if t.get("task_name") == task_model.task_name), len(tasks) - 1)
     return {"message": "任务创建成功。", "task": _normalize_task_dict(tasks[index], index)}
@@ -949,13 +967,11 @@ async def duplicate_task(task_id: int, request: Request):
         created = storage.save_task(task_model.model_dump(), owner_id=owner_id)
         tasks = storage.get_tasks(owner_id=owner_id)
         index = next((idx for idx, t in enumerate(tasks) if t.get("task_name") == created.get("task_name")), 0)
-        await _refresh_local_scheduler()
         return {"message": "任务复制成功。", "task": _normalize_task_dict(created, index)}
 
     created_ok = await add_task(task_model)
     if not created_ok:
         raise HTTPException(status_code=500, detail="写入配置文件失败")
-    await _refresh_local_scheduler()
     tasks = await _load_local_tasks()
     index = next((idx for idx, t in enumerate(tasks) if t.get("task_name") == task_model.task_name), len(tasks) - 1)
     return {"message": "任务复制成功。", "task": _normalize_task_dict(tasks[index], index)}
@@ -1058,13 +1074,11 @@ async def update_task_api(task_id: int, task_update: TaskUpdate, background_task
     if owner_id:
         storage = get_storage()
         updated = storage.save_task(task_model.model_dump(), owner_id=owner_id)
-        await _refresh_local_scheduler()
         return {"message": "任务更新成功。", "task": _normalize_task_dict(updated, task_id)}
 
     saved_ok = await update_task(task_id, task_model)
     if not saved_ok:
         raise HTTPException(status_code=500, detail="写入配置文件失败。")
-    await _refresh_local_scheduler()
     return {"message": "任务更新成功。", "task": task_model}
 
 
@@ -1163,7 +1177,6 @@ async def delete_task(task_id: int, request: Request):
         deleted_task = dict(tasks[task_id])
         await stop_task_process(task_id, fetcher_processes, owner_id=owner_id, task_name=deleted_task.get("task_name"))
         storage.delete_task(deleted_task.get("task_name"), owner_id=owner_id)
-        await _refresh_local_scheduler()
     else:
         tasks = await _load_local_tasks()
         if not (0 <= task_id < len(tasks)):
@@ -1172,7 +1185,6 @@ async def delete_task(task_id: int, request: Request):
         await stop_task_process(task_id, fetcher_processes, task_name=deleted_task.get("task_name"))
         tasks.pop(task_id)
         await _save_local_tasks(tasks)
-        await _refresh_local_scheduler()
 
     criteria_file = deleted_task.get("ai_prompt_criteria_file")
     criteria_path = None
@@ -1191,156 +1203,3 @@ async def delete_task(task_id: int, request: Request):
                 extra={"event": "task_criteria_delete_failed", "task_name": deleted_task.get("task_name")},
             )
     return {"message": "任务删除成功。", "task_name": deleted_task.get("task_name")}
-
-@router.get("/api/scheduled-jobs")
-async def get_scheduled_jobs_api(request: Request):
-    owner_id = _get_owner_id(request)
-    if owner_id:
-        storage = get_storage()
-        tasks = storage.get_tasks(owner_id=owner_id)
-        jobs = []
-        now = datetime.now(timezone.utc)
-        for idx, task in enumerate(tasks):
-            cron = str(task.get("cron") or "").strip()
-            is_enabled = bool(task.get("enabled", False))
-            criteria_file = str(task.get("ai_prompt_criteria_file") or "")
-            has_generated_criteria = bool(criteria_file) and not criteria_file.startswith("requirement/")
-            if not cron or not is_enabled or not has_generated_criteria:
-                continue
-            try:
-                trigger = CronTrigger.from_crontab(cron)
-                next_run_time = trigger.get_next_fire_time(None, now)
-            except ValueError:
-                continue
-            jobs.append(
-                {
-                    "job_id": f"task_{idx}",
-                    "task_id": idx,
-                    "task_name": task.get("task_name"),
-                    "cron": cron,
-                    "next_run_time": next_run_time.isoformat() if next_run_time else None,
-                    "is_running": bool(task.get("is_running", False)),
-                    "order": task.get("order", idx),
-                }
-            )
-        jobs.sort(key=lambda item: (item.get("order") is None, item.get("order", 0), item.get("task_name") or ""))
-        return {"jobs": jobs}
-
-    from src.web.main import scheduler
-    from src.web.scheduler import get_scheduled_jobs
-    return {"jobs": get_scheduled_jobs(scheduler)}
-
-
-@router.post("/api/scheduled-jobs/{job_id}/skip")
-async def skip_scheduled_job(job_id: str, request: Request):
-    owner_id = _get_owner_id(request)
-    if owner_id:
-        return {"message": "多用户模式下该任务将等待下次触发", "next_run_time": None}
-
-    from src.web.main import scheduler
-    job = scheduler.get_job(job_id)
-    if not job:
-        raise HTTPException(status_code=404, detail=f"定时任务 {job_id} 未找到。")
-
-    try:
-        current_next_run = getattr(job, "next_run_time", None)
-        if not current_next_run and hasattr(job.trigger, "get_next_fire_time"):
-            current_next_run = job.trigger.get_next_fire_time(None, datetime.now(timezone.utc))
-        if not current_next_run:
-            raise HTTPException(status_code=400, detail="无法获取当前执行时间")
-        skipped_next_run = job.trigger.get_next_fire_time(current_next_run, current_next_run + timedelta(seconds=1))
-        scheduler.modify_job(job_id, next_run_time=skipped_next_run)
-        return {"message": "已跳过本次执行", "next_run_time": skipped_next_run.isoformat() if skipped_next_run else None}
-    except HTTPException:
-        raise
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"跳过任务执行时出错: {exc}") from exc
-
-
-@router.post("/api/scheduled-jobs/{job_id}/run-now")
-async def run_scheduled_job_now(job_id: str, request: Request):
-    owner_id = _get_owner_id(request)
-    from src.web.main import fetcher_processes
-
-    if owner_id:
-        try:
-            task_id = int(job_id.replace("task_", ""))
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail="无效的任务ID") from exc
-        storage = get_storage()
-        tasks = storage.get_tasks(owner_id=owner_id)
-        if not (0 <= task_id < len(tasks)):
-            raise HTTPException(status_code=404, detail=f"定时任务 {job_id} 未找到。")
-        task_name = tasks[task_id].get("task_name")
-        await start_task_process(task_id, task_name, fetcher_processes, owner_id=owner_id)
-        return {"message": f"任务 '{task_name}' 已开始执行"}
-
-    from src.web.main import scheduler
-    from src.web.scheduler import run_single_task
-    job = scheduler.get_job(job_id)
-    if not job:
-        raise HTTPException(status_code=404, detail=f"定时任务 {job_id} 未找到。")
-    task_id = int(job_id.replace("task_", ""))
-    task_name = job.args[1] if len(job.args) > 1 else job.name.replace("Scheduled: ", "")
-    await run_single_task(task_id, task_name, fetcher_processes, update_task_running_status)
-    return {"message": f"任务 '{task_name}' 已开始执行"}
-
-
-@router.patch("/api/scheduled-jobs/{task_id}/cron")
-async def update_scheduled_job_cron(task_id: int, cron_data: Dict[str, Any], request: Request):
-    owner_id = _get_owner_id(request)
-    new_cron = (cron_data.get("cron") or "").strip()
-    if new_cron:
-        try:
-            CronTrigger.from_crontab(new_cron)
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=f"无效的Cron表达式: {exc}") from exc
-
-    if owner_id:
-        storage = get_storage()
-        tasks = storage.get_tasks(owner_id=owner_id)
-        if not (0 <= task_id < len(tasks)):
-            raise HTTPException(status_code=404, detail="任务未找到。")
-        task = dict(tasks[task_id])
-        task["cron"] = new_cron
-        storage.save_task(task, owner_id=owner_id)
-        await _refresh_local_scheduler()
-        return {"message": "Cron 表达式已更新", "cron": new_cron}
-
-    tasks = await _load_local_tasks()
-    if not (0 <= task_id < len(tasks)):
-        raise HTTPException(status_code=404, detail="任务未找到。")
-    tasks[task_id]["cron"] = new_cron
-    await _save_local_tasks(tasks)
-    await _refresh_local_scheduler()
-    return {"message": "Cron 表达式已更新", "cron": new_cron}
-
-
-@router.post("/api/scheduled-jobs/{task_id}/cancel")
-async def cancel_scheduled_task(task_id: int, request: Request):
-    owner_id = _get_owner_id(request)
-    from src.web.main import fetcher_processes
-
-    if owner_id:
-        storage = get_storage()
-        tasks = storage.get_tasks(owner_id=owner_id)
-        if not (0 <= task_id < len(tasks)):
-            raise HTTPException(status_code=404, detail="任务未找到。")
-        task = dict(tasks[task_id])
-        task_name = task.get("task_name", f"任务 {task_id}")
-        task["enabled"] = False
-        storage.save_task(task, owner_id=owner_id)
-        await stop_task_process(task_id, fetcher_processes, owner_id=owner_id, task_name=task_name)
-        await _refresh_local_scheduler()
-        return {"message": f"任务 '{task_name}' 已取消", "task_id": task_id}
-
-    tasks = await _load_local_tasks()
-    if not (0 <= task_id < len(tasks)):
-        raise HTTPException(status_code=404, detail="任务未找到。")
-    task_name = tasks[task_id].get("task_name", f"任务 {task_id}")
-    tasks[task_id]["enabled"] = False
-    await _save_local_tasks(tasks)
-    await _refresh_local_scheduler()
-    await stop_task_process(task_id, fetcher_processes, task_name=task_name)
-    return {"message": f"任务 '{task_name}' 已取消", "task_id": task_id}
-

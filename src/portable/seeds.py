@@ -13,12 +13,11 @@ import stat
 import uuid
 from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
-from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.engine import Connection
 
-from src.storage.models import BayesProfile, BayesSample, GroupPermission, PromptTemplate, UserGroup
+from src.storage.models import GroupPermission, PromptTemplate, UserGroup
 
 
 _MANIFEST_NAME = "seed_manifest.json"
@@ -26,7 +25,6 @@ _MAX_MANIFEST_BYTES = 64 * 1024
 _MAX_SEED_FILE_BYTES = 4 * 1024 * 1024
 _EXPECTED_FILES = {
     "prompts/base_prompt.txt": "prompt",
-    "prompts/bayes/bayes_v1.json": "bayes",
 }
 _PERMISSION_CATEGORIES = ("tasks", "results", "accounts", "notify", "ai", "admin")
 _SYSTEM_GROUPS = (
@@ -44,7 +42,6 @@ class PortableSeedError(RuntimeError):
 @dataclass(frozen=True)
 class SeedBundle:
     prompt_content: str
-    bayes_payload: dict[str, Any]
 
 
 def _safe_relative_path(value: object) -> str:
@@ -143,12 +140,11 @@ def load_seed_bundle(seed_root: Path) -> SeedBundle:
         raise PortableSeedError("portable seed manifest has an unexpected file set")
     try:
         prompt = content["prompts/base_prompt.txt"].decode("utf-8")
-        bayes = json.loads(content["prompts/bayes/bayes_v1.json"].decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
         raise PortableSeedError("portable seed content is invalid") from exc
-    if not prompt.strip() or not isinstance(bayes, dict) or str(bayes.get("version") or "").strip() != "bayes_v1":
+    if not prompt.strip():
         raise PortableSeedError("portable seed content is invalid")
-    return SeedBundle(prompt_content=prompt, bayes_payload=bayes)
+    return SeedBundle(prompt_content=prompt)
 
 
 def apply_system_seeds(connection: Connection, bundle: SeedBundle) -> None:
@@ -167,37 +163,10 @@ def apply_system_seeds(connection: Connection, bundle: SeedBundle) -> None:
         id=uuid.uuid4(), owner_id=None, name="base_prompt.txt",
         content=bundle.prompt_content, is_default=True,
     ))
-    bayes = bundle.bayes_payload
-    profile_id = uuid.uuid4()
-    connection.execute(BayesProfile.__table__.insert().values(
-        id=profile_id, owner_id=None, version="bayes_v1",
-        display_name=str(bayes.get("display_name") or "bayes_v1"),
-        recommendation_fusion=bayes.get("recommendation_fusion"),
-        bayes_feature_rules=bayes.get("bayes_feature_rules"),
-        is_default=bool(bayes.get("is_default", True)),
-    ))
-    raw_samples = bayes.get("_samples")
-    if isinstance(raw_samples, dict):
-        for bucket, label in (("可信", 1), ("不可信", 0)):
-            samples = raw_samples.get(bucket)
-            if not isinstance(samples, list):
-                continue
-            for item in samples:
-                if not isinstance(item, dict) or not isinstance(item.get("vector"), list):
-                    continue
-                try:
-                    vector = [float(value) for value in item["vector"]]
-                except (TypeError, ValueError):
-                    continue
-                connection.execute(BayesSample.__table__.insert().values(
-                    id=uuid.uuid4(), owner_id=None, profile_id=profile_id, profile_version="bayes_v1",
-                    name=item.get("name") or "导入样本", vector=vector, label=label,
-                    source=str(item.get("source") or "preset"), item_id=item.get("item_id"), note=item.get("note"),
-                ))
 
 
 def copy_defaults_to_first_admin(connection: Connection, user_id: uuid.UUID) -> None:
-    """Copy existing system prompt/Bayes defaults once for the first user."""
+    """首次创建用户时复制系统 Prompt 默认模板。"""
 
     prompt = connection.execute(text(
         'SELECT name, content, is_default FROM "public"."prompt_templates" '
@@ -207,26 +176,6 @@ def copy_defaults_to_first_admin(connection: Connection, user_id: uuid.UUID) -> 
         connection.execute(PromptTemplate.__table__.insert().values(
             id=uuid.uuid4(), owner_id=user_id, name=prompt[0], content=prompt[1], is_default=bool(prompt[2]),
         ))
-    bayes = connection.execute(text(
-        'SELECT version, display_name, recommendation_fusion, bayes_feature_rules, is_default '
-        'FROM "public"."bayes_profiles" WHERE owner_id IS NULL AND version = :version FOR UPDATE'
-    ), {"version": "bayes_v1"}).first()
-    if bayes is not None:
-        profile_id = uuid.uuid4()
-        connection.execute(BayesProfile.__table__.insert().values(
-            id=profile_id, owner_id=user_id, version=bayes[0], display_name=bayes[1],
-            recommendation_fusion=bayes[2], bayes_feature_rules=bayes[3], is_default=bool(bayes[4]),
-        ))
-        samples = connection.execute(text(
-            'SELECT name, vector, label, source, item_id, note FROM "public"."bayes_samples" '
-            'WHERE owner_id IS NULL AND profile_version = :version FOR UPDATE'
-        ), {"version": "bayes_v1"}).fetchall()
-        for sample in samples:
-            connection.execute(BayesSample.__table__.insert().values(
-                id=uuid.uuid4(), owner_id=user_id, profile_id=profile_id, profile_version="bayes_v1",
-                name=sample[0], vector=list(sample[1] or []), label=int(sample[2]), source=sample[3] or "preset",
-                item_id=sample[4], note=sample[5],
-            ))
 
 
 __all__ = ["PortableSeedError", "SeedBundle", "apply_system_seeds", "copy_defaults_to_first_admin", "load_seed_bundle"]

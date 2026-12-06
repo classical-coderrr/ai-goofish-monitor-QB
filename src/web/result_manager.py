@@ -5,7 +5,6 @@ import stat
 import tempfile
 from contextlib import asynccontextmanager
 import aiofiles
-from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Dict, Any, List, Optional
 from fastapi import APIRouter, HTTPException, Request
@@ -34,8 +33,6 @@ PUBLISH_TIME_KEY = "发布时间"
 CRAWL_TIME_KEY = "公开信息浏览时间"
 
 RECOMMENDED_LEVELS = {"STRONG_BUY", "CAUTIOUS_BUY", "CONDITIONAL_BUY"}
-USER_FEEDBACK_SOURCES = {"user", "user_feedback"}
-FEEDBACK_STATUS_BY_LABEL = {1: "trusted", 0: "untrusted"}
 
 
 def _get_owner_id(request: Optional[Request] = None) -> Optional[str]:
@@ -282,106 +279,6 @@ def _sort_results(records: List[Dict[str, Any]], sort_by: str, sort_order: str) 
         return item.get(CRAWL_TIME_KEY, "")
 
     records.sort(key=get_sort_key, reverse=(sort_order == "desc"))
-    return records
-
-
-
-def _parse_iso_datetime(value: Any) -> Optional[datetime]:
-    """解析ISO时间字符串，兼容 Z 结尾。"""
-    if not value:
-        return None
-    text = str(value).strip()
-    if not text:
-        return None
-    if text.endswith("Z"):
-        text = text[:-1] + "+00:00"
-    try:
-        parsed = datetime.fromisoformat(text)
-        if parsed.tzinfo is None:
-            parsed = parsed.astimezone()
-        return parsed.astimezone(timezone.utc)
-    except ValueError:
-        return None
-
-
-def _build_feedback_status_map(owner_id: Optional[str]) -> Dict[str, str]:
-    """构建 item_id -> feedback_status 映射，用于结果展示与过滤。"""
-    storage = get_storage()
-    status_map: Dict[str, str] = {}
-    timestamp_map: Dict[str, Optional[datetime]] = {}
-
-    # 兼容历史 v1、默认 bayes_v1，以及用户选用的其他 Bayes 模型。
-    profile_versions = {"bayes_v1", "v1"}
-    try:
-        for profile in storage.list_bayes_profiles(owner_id=owner_id, include_system=True):
-            version = str(profile.get("version") or "").removesuffix(".json").strip()
-            if version:
-                profile_versions.add(version)
-    except Exception as e:
-        logger.warning(
-            "读取 Bayes 模型列表失败，将仅检查默认反馈样本",
-            extra={"event": "result_feedback_profiles_load_failed", "owner_id": owner_id},
-            exc_info=e,
-        )
-
-    for profile_version in sorted(profile_versions):
-        try:
-            samples = storage.get_bayes_samples(
-                profile_version=profile_version,
-                owner_id=owner_id,
-                include_system=True
-            )
-        except Exception as e:
-            logger.warning(
-                "读取反馈样本失败，反馈状态将降级为空",
-                extra={"event": "result_feedback_status_load_failed", "owner_id": owner_id, "profile_version": profile_version},
-                exc_info=e
-            )
-            continue
-
-        for sample in samples or []:
-            source = str(sample.get("source") or "").strip().lower()
-            if source not in USER_FEEDBACK_SOURCES:
-                continue
-
-            item_id = str(sample.get("item_id") or "").strip()
-            if not item_id:
-                continue
-
-            label = sample.get("label")
-            status = FEEDBACK_STATUS_BY_LABEL.get(label)
-            if not status:
-                continue
-
-            current_time = _parse_iso_datetime(sample.get("created_at") or sample.get("timestamp"))
-            previous_time = timestamp_map.get(item_id)
-            should_update = item_id not in status_map
-            if not should_update and current_time and previous_time:
-                should_update = current_time >= previous_time
-            elif not should_update and current_time and previous_time is None:
-                should_update = True
-
-            if should_update:
-                status_map[item_id] = status
-                timestamp_map[item_id] = current_time
-
-    return status_map
-
-
-def _attach_feedback_status(records: List[Dict[str, Any]], status_map: Dict[str, str]) -> List[Dict[str, Any]]:
-    """将反馈状态附加到结果记录，与结果卡片使用相同的商品 ID。"""
-    if not records:
-        return records
-
-    for record in records:
-        if not isinstance(record, dict):
-            continue
-        info = record.get(PRODUCT_KEY) or {}
-        item_id = _extract_item_id(record) or str(
-            info.get("item_id") or info.get("id") or record.get("item_id") or ""
-        ).strip()
-        record["feedback_status"] = status_map.get(item_id, "") if item_id else ""
-
     return records
 
 
@@ -761,10 +658,7 @@ async def get_result_file_content(
             self.min_sales_30 = sales_minimums[30]
             self.min_sales_60 = sales_minimums[60]
 
-    feedback_status_map = _build_feedback_status_map(owner_id=owner_id)
     filtered_results = [record for record in results if _matches_filters(record, _Filters())]
-    _attach_feedback_status(filtered_results, feedback_status_map)
-    filtered_results = [record for record in filtered_results if record.get("feedback_status") != "untrusted"]
     from src.dewu_comparison import STATE_KEY, comparison
     for record in filtered_results:
         info = record.get(PRODUCT_KEY) or {}

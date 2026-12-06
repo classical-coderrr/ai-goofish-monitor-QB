@@ -14,7 +14,6 @@ from playwright.async_api import (
     async_playwright,
 )
 
-from src.bayes import build_bayes_precalc
 from src.log_context import product_scope, set_item_context, contextual_print as print
 from src.logging_config import get_logger
 from src.ai_handler import (
@@ -3351,21 +3350,6 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                             if cached_entry is not None:
                                 final_record["image_prefilter"] = cached_entry["image_prefilter"]
 
-                            # 当前任务使用的Bayes版本，供预计算与推荐度融合统一使用
-                            bayes_profile = task_config.get("bayes_profile", "bayes_v1")
-
-                            # Bayes先验预计算，供后续AI分析使用（失败不影响主流程）
-                            try:
-                                bayes_precalc = build_bayes_precalc(
-                                    final_record,
-                                    bayes_profile,
-                                    owner_id=owner_id,
-                                )
-                                if bayes_precalc:
-                                    final_record["ml_precalc"] = {"bayes": bayes_precalc}
-                            except Exception as e:
-                                log_time(f"Bayes预计算失败: {e}", task_name=task_name)
-
                             # --- START: 实时AI分析和通知 ---
                             should_notify = False
                             notify_item_data = item_data
@@ -3398,7 +3382,6 @@ async def fetch_xianyu(task_config: dict, debug_limit: int = 0, bound_account: s
                                             downloaded_image_paths,
                                             prompt_text=ai_prompt_text,
                                             owner_id=owner_id,
-                                            bayes_profile=bayes_profile,
                                         )
                                         if ai_analysis_result:
                                             if cached_entry is not None:

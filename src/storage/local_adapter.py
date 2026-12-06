@@ -48,7 +48,6 @@ class LocalStorageAdapter(StorageInterface):
         self.state_dir.mkdir(exist_ok=True)
         
         self.prompts_dir = self.base_path / "prompts"
-        self.bayes_dir = self.prompts_dir / "bayes"
     
     def _get_config_path(self) -> Path:
         """获取任务配置文件路径"""
@@ -476,12 +475,7 @@ class LocalStorageAdapter(StorageInterface):
                     pass
 
             return deleted
-    
-    # ============== 贝叶斯配置管理 ==============
-    
-    def _get_bayes_file(self, version: str) -> Path:
-        """获取贝叶斯配置文件路径"""
-        return self.bayes_dir / f"{version}.json"
+
 
     def _normalize_prompt_template_name(self, name: str) -> str:
         """标准化 Prompt 模板名称，统一补齐 .txt 后缀。"""
@@ -495,47 +489,7 @@ class LocalStorageAdapter(StorageInterface):
     def _get_prompt_file(self, name: str) -> Path:
         """获取 Prompt 模板文件路径。"""
         return self.prompts_dir / self._normalize_prompt_template_name(name)
-    
-    def get_bayes_profile(self, version: str, owner_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
-        """获取贝叶斯配置"""
-        bayes_file = self._get_bayes_file(version)
-        if bayes_file.exists():
-            with open(bayes_file, 'r', encoding='utf-8') as f:
-                return json.load(f)
-        return None
-    
-    def save_bayes_profile(self, profile: Dict[str, Any], owner_id: Optional[str] = None) -> Dict[str, Any]:
-        """保存贝叶斯配置"""
-        version = profile.get("version", "bayes_v1")
-        bayes_file = self._get_bayes_file(version)
-        
-        with open(bayes_file, 'w', encoding='utf-8') as f:
-            json.dump(profile, f, ensure_ascii=False, indent=2)
-        
-        return profile
-    
-    def list_bayes_profiles(self, owner_id: Optional[str] = None, include_system: bool = True) -> List[Dict[str, Any]]:
-        """获取贝叶斯配置列表"""
-        profiles = []
-        for bayes_file in self.bayes_dir.glob("*.json"):
-            try:
-                with open(bayes_file, 'r', encoding='utf-8') as f:
-                    profile = json.load(f)
-                    profiles.append({
-                        "version": profile.get("version", bayes_file.stem),
-                        "file": str(bayes_file)
-                    })
-            except (json.JSONDecodeError, IOError):
-                continue
-        return profiles
 
-    def delete_bayes_profile(self, version: str, owner_id: Optional[str] = None) -> bool:
-        """删除贝叶斯配置"""
-        bayes_file = self._get_bayes_file(str(version or "").replace(".json", ""))
-        if not bayes_file.exists():
-            return False
-        bayes_file.unlink()
-        return True
 
     # ============== Prompt 模板管理 ==============
 
@@ -599,198 +553,6 @@ class LocalStorageAdapter(StorageInterface):
             "updated_at": None,
         }
 
-    def delete_prompt_template(self, id_or_name: str, owner_id: Optional[str] = None) -> bool:
-        """删除 Prompt 模板。"""
-        prompt_file = self._get_prompt_file(id_or_name)
-        if not prompt_file.exists():
-            return False
-        prompt_file.unlink()
-        return True
-    
-    # ============== 贝叶斯样本管理 ==============
-    
-    def get_bayes_samples(
-        self, 
-        profile_version: str, 
-        owner_id: Optional[str] = None,
-        label: Optional[int] = None,
-        include_system: bool = True
-    ) -> List[Dict[str, Any]]:
-        """获取贝叶斯样本"""
-        profile = self.get_bayes_profile(profile_version)
-        if not profile:
-            return []
-        
-        samples = []
-        samples_data = profile.get("_samples", {})
-        
-        for category, sample_list in samples_data.items():
-            if category.startswith("_"):
-                continue
-            
-            category_label = 1 if category == "可信" else 0
-            
-            if label is not None and category_label != label:
-                continue
-            
-            for sample in sample_list:
-                normalized_sample = dict(sample or {})
-                normalized_sample["label"] = category_label
-                normalized_sample["profile_version"] = profile_version
-                normalized_sample["id"] = (
-                    normalized_sample.get("id")
-                    or normalized_sample.get("sample_id")
-                    or normalized_sample.get("item_id")
-                    or generate_uuid()
-                )
-                samples.append(normalized_sample)
-        
-        return samples
-    
-    def add_bayes_sample(self, sample: Dict[str, Any], owner_id: Optional[str] = None) -> Dict[str, Any]:
-        """添加贝叶斯样本"""
-        profile_version = sample.get("profile_version", "bayes_v1")
-        profile = self.get_bayes_profile(profile_version) or {"version": profile_version, "_samples": {"可信": [], "不可信": []}}
-        
-        if "_samples" not in profile:
-            profile["_samples"] = {"可信": [], "不可信": []}
-        
-        label = sample.get("label", 1)
-        category = "可信" if label == 1 else "不可信"
-        
-        if category not in profile["_samples"]:
-            profile["_samples"][category] = []
-        
-        # 添加样本
-        new_sample = {
-            "id": sample.get("id") or generate_uuid(),
-            "name": sample.get("name", "用户反馈样本"),
-            "vector": sample.get("vector", []),
-            "label": label,
-            "source": sample.get("source", "user"),
-            "item_id": sample.get("item_id"),
-            "note": sample.get("note"),
-            "timestamp": datetime.now().isoformat()
-        }
-        
-        profile["_samples"][category].append(new_sample)
-        self.save_bayes_profile(profile)
-        
-        return new_sample
-    
-    def delete_bayes_sample(self, sample_id: str, owner_id: Optional[str] = None) -> bool:
-        """删除贝叶斯样本（本地模式按 id 或 item_id 删除）"""
-        sample_id_str = str(sample_id or "")
-        for bayes_file in self.bayes_dir.glob("*.json"):
-            try:
-                with open(bayes_file, 'r', encoding='utf-8') as f:
-                    profile = json.load(f)
-                
-                modified = False
-                for category in ["可信", "不可信"]:
-                    if category in profile.get("_samples", {}):
-                        original_len = len(profile["_samples"][category])
-                        profile["_samples"][category] = [
-                            s for s in profile["_samples"][category] 
-                            if str(
-                                s.get("id")
-                                or s.get("sample_id")
-                                or s.get("item_id")
-                                or ""
-                            ) != sample_id_str
-                        ]
-                        if len(profile["_samples"][category]) < original_len:
-                            modified = True
-                
-                if modified:
-                    with open(bayes_file, 'w', encoding='utf-8') as f:
-                        json.dump(profile, f, ensure_ascii=False, indent=2)
-                    return True
-            except (json.JSONDecodeError, IOError):
-                continue
-        
-        return False
-    
-    # ============== 用户反馈管理 ==============
-    
-    def save_feedback(
-        self, 
-        user_id: str,
-        result_id: str, 
-        feedback_type: str, 
-        feature_vector: List[float]
-    ) -> Dict[str, Any]:
-        """保存用户反馈记录（本地模式通过样本层承载闭环数据）"""
-        return {
-            "id": generate_uuid(),
-            "user_id": user_id or "local_admin",
-            "result_id": result_id,
-            "feedback_type": feedback_type,
-            "feature_vector": feature_vector,
-            "created_at": datetime.now().isoformat()
-        }
-    
-    def get_feedbacks(
-        self, 
-        user_id: Optional[str] = None,
-        result_id: Optional[str] = None,
-        limit: int = 100
-    ) -> List[Dict[str, Any]]:
-        """获取用户反馈（从样本中筛选）"""
-        samples = self.get_bayes_samples("bayes_v1")
-        feedbacks = []
-        for sample in samples:
-            source = str(sample.get("source") or "").strip().lower()
-            if source not in {"user", "user_feedback"}:
-                continue
-            feedbacks.append({
-                "id": sample.get("id"),
-                "user_id": user_id or "local_admin",
-                "result_id": sample.get("item_id"),
-                "feedback_type": "trusted" if sample.get("label") == 1 else "untrusted",
-                "feature_vector": sample.get("vector") or [],
-                "created_at": sample.get("timestamp"),
-            })
-        
-        if result_id:
-            feedbacks = [f for f in feedbacks if f.get("result_id") == result_id]
-        
-        return feedbacks[:limit]
-    
-    def delete_feedback(
-        self,
-        user_id: str,
-        result_id: str
-    ) -> bool:
-        """删除指定结果的反馈（本地模式：清理关联贝叶斯样本）"""
-        result_id_str = str(result_id or "")
-        for bayes_file in self.bayes_dir.glob("*.json"):
-            try:
-                with open(bayes_file, 'r', encoding='utf-8') as f:
-                    profile = json.load(f)
-                
-                modified = False
-                for category in ["可信", "不可信"]:
-                    samples = profile.get("_samples", {}).get(category, [])
-                    original_len = len(samples)
-                    profile["_samples"][category] = [
-                        s for s in samples
-                        if not (
-                            str(s.get("item_id") or "") == result_id_str
-                            and str(s.get("source") or "").lower() in {"user", "user_feedback"}
-                        )
-                    ]
-                    if len(profile["_samples"][category]) < original_len:
-                        modified = True
-                
-                if modified:
-                    with open(bayes_file, 'w', encoding='utf-8') as f:
-                        json.dump(profile, f, ensure_ascii=False, indent=2)
-                    return True
-            except (json.JSONDecodeError, IOError):
-                continue
-        return False
-    
     # ============== AI标准管理 ==============
     
     def _get_criteria_dir(self) -> Path:

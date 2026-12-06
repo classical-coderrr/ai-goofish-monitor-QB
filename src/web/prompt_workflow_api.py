@@ -470,22 +470,16 @@ async def targets(context=Depends(access)):
 @router.post("/runs/{identity}/apply")
 async def apply_run(identity: str, payload: dict, context=Depends(access)):
     from src.config import STORAGE_BACKEND
-    from src.web.task_manager import _refresh_local_scheduler
     async with _application_lock:
         manager = get_manager()
         record = await asyncio.to_thread(manager.store.read, context["scope"], "runs", identity)
         result = await asyncio.to_thread(apply_to_task, record, payload, owner_id=context["owner_id"], storage=storage(), backend=STORAGE_BACKEND())
         record["applications"].append({"time": now(), "task_name": result["task_name"], "criteria_file": result["ai_prompt_criteria_file"]})
         record["revision"] += 1
-        history_saved, scheduler_refreshed = True, True
+        history_saved = True
         try:
             await asyncio.to_thread(manager.store.write, context["scope"], "runs", record)
         except WorkflowStoreError:
             history_saved = False
             logger.error("标准已应用但历史保存失败", extra={"event": "workflow_application_history_failed"})
-        try:
-            await _refresh_local_scheduler()
-        except Exception:
-            scheduler_refreshed = False
-            logger.error("标准已应用但调度刷新失败", extra={"event": "workflow_application_scheduler_failed"})
-        return {"applied": True, "history_saved": history_saved, "scheduler_refreshed": scheduler_refreshed, "task": result}
+        return {"applied": True, "history_saved": history_saved, "task": result}

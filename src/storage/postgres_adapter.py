@@ -19,7 +19,7 @@ from sqlalchemy.orm import sessionmaker, Session as DBSession
 from .interface import StorageInterface
 from .models import (
     Base, User, Session, Task, MonitoringResult, ProcessedItem,
-    BayesProfile, BayesSample, UserFeedback, AiCriteria, PromptTemplate,
+    AiCriteria, PromptTemplate,
     UserApiConfig, UserNotificationConfig, UserPlatformAccount, AuditLog,
     UserGroup, UserGroupMember, GroupPermission
 )
@@ -82,17 +82,6 @@ class PostgresAdapter(StorageInterface):
         "operator": "operator_group",
         "viewer": "viewer_group",
     }
-    DEFAULT_BAYES_FEATURE_NAMES = [
-        "seller_credit_level_score",
-        "positive_rate_score",
-        "register_score",
-        "on_sale_score",
-        "img_score",
-        "desc_score",
-        "heat_score",
-        "category_score",
-    ]
-    
     def __init__(self, database_url: str, echo: bool = False):
         """
         初始化 PostgreSQL 适配器
@@ -137,7 +126,6 @@ class PostgresAdapter(StorageInterface):
             self._ensure_system_groups(session)
             self._ensure_system_prompt_templates(session)
             self._ensure_system_ai_criteria(session)
-            self._ensure_system_bayes_profiles(session)
             self._ensure_default_super_admin(session)
     
     def drop_tables(self):
@@ -227,6 +215,8 @@ class PostgresAdapter(StorageInterface):
 
     def _merge_task_filters(self, task_dict: Dict[str, Any]) -> Dict[str, Any]:
         """将 filters 中的扩展字段合并回任务字典，保持旧字段兼容"""
+        task_dict.pop("bayes_profile", None)
+        task_dict.pop("cron", None)
         allowed_keys = {column.name for column in Task.__table__.columns}
         filters_value = task_dict.get("filters")
         if isinstance(filters_value, dict):
@@ -350,89 +340,6 @@ class PostgresAdapter(StorageInterface):
             )
             existing_names.add(template_name)
 
-    def _iter_system_bayes_profiles(self) -> List[Dict[str, Any]]:
-        """扫描系统级 Bayes 配置（prompts/bayes/*.json）。"""
-        bayes_dir = self.project_root / "prompts" / "bayes"
-        profiles: List[Dict[str, Any]] = []
-        if not bayes_dir.exists():
-            return profiles
-
-        for file_path in sorted(bayes_dir.glob("*.json")):
-            try:
-                raw_content = file_path.read_text(encoding="utf-8")
-                payload = json.loads(raw_content)
-            except Exception:
-                continue
-            if not isinstance(payload, dict):
-                continue
-
-            normalized_version = str(payload.get("version") or file_path.stem).replace(".json", "").strip()
-            if not normalized_version:
-                continue
-
-            normalized_payload = dict(payload)
-            normalized_payload["version"] = normalized_version
-            profiles.append(normalized_payload)
-
-        return profiles
-
-    def _ensure_system_bayes_profiles(self, session: DBSession):
-        """确保系统级 Bayes 模型与样本存在。"""
-        existing_profiles = session.query(BayesProfile).filter(BayesProfile.owner_id == None).all()
-        profile_by_version: Dict[str, BayesProfile] = {
-            str(item.version).strip(): item
-            for item in existing_profiles
-            if str(item.version or "").strip()
-        }
-
-        for payload in self._iter_system_bayes_profiles():
-            version = str(payload.get("version") or "").strip()
-            if not version:
-                continue
-
-            profile_row = profile_by_version.get(version)
-            if not profile_row:
-                profile_row = BayesProfile(
-                    owner_id=None,
-                    version=version,
-                    display_name=payload.get("display_name") or version,
-                    recommendation_fusion=payload.get("recommendation_fusion"),
-                    bayes_feature_rules=payload.get("bayes_feature_rules"),
-                    is_default=bool(payload.get("is_default", version == "bayes_v1")),
-                )
-                session.add(profile_row)
-                session.flush()
-                profile_by_version[version] = profile_row
-            else:
-                if not profile_row.display_name:
-                    profile_row.display_name = payload.get("display_name") or version
-                if profile_row.recommendation_fusion is None and payload.get("recommendation_fusion") is not None:
-                    profile_row.recommendation_fusion = payload.get("recommendation_fusion")
-                if profile_row.bayes_feature_rules is None and payload.get("bayes_feature_rules") is not None:
-                    profile_row.bayes_feature_rules = payload.get("bayes_feature_rules")
-
-            has_samples = session.query(BayesSample.id).filter(
-                BayesSample.owner_id == None,
-                BayesSample.profile_version == version
-            ).first()
-            if has_samples:
-                continue
-
-            sample_payloads = self._extract_bayes_samples_from_payload(payload)
-            for sample_data in sample_payloads:
-                session.add(
-                    BayesSample(
-                        owner_id=None,
-                        profile_id=profile_row.id if profile_row else None,
-                        profile_version=version,
-                        name=sample_data.get("name"),
-                        vector=sample_data.get("vector") or [],
-                        label=int(sample_data.get("label", 0)),
-                        source=str(sample_data.get("source") or "preset"),
-                        item_id=sample_data.get("item_id"),
-                        note=sample_data.get("note"),
-                    )
-                )
 
     def _ensure_default_super_admin(self, session: DBSession):
         """确保默认登录账户在数据库中具备超级管理员能力。"""
@@ -519,7 +426,6 @@ class PostgresAdapter(StorageInterface):
     def _bootstrap_user_base_assets(self, session: DBSession, user_id: str):
         """为新用户补齐系统级基础资源，保证开箱可用。"""
         self._ensure_system_ai_criteria(session)
-        self._ensure_system_bayes_profiles(session)
 
         system_criteria = session.query(AiCriteria).filter(AiCriteria.owner_id == None).all()
         user_criteria_names = {
@@ -538,57 +444,6 @@ class PostgresAdapter(StorageInterface):
             )
             session.add(copied_criteria)
 
-        system_profiles = session.query(BayesProfile).filter(BayesProfile.owner_id == None).all()
-        if not system_profiles:
-            return
-
-        user_profiles = session.query(BayesProfile).filter(BayesProfile.owner_id == user_id).all()
-        user_profile_by_version = {profile.version: profile for profile in user_profiles}
-
-        for system_profile in system_profiles:
-            if system_profile.version in user_profile_by_version:
-                continue
-            copied_profile = BayesProfile(
-                owner_id=user_id,
-                version=system_profile.version,
-                display_name=system_profile.display_name,
-                recommendation_fusion=system_profile.recommendation_fusion,
-                bayes_feature_rules=system_profile.bayes_feature_rules,
-                is_default=bool(system_profile.is_default),
-            )
-            session.add(copied_profile)
-            session.flush()
-            user_profile_by_version[copied_profile.version] = copied_profile
-
-        system_samples = session.query(BayesSample).filter(BayesSample.owner_id == None).all()
-        if not system_samples:
-            return
-
-        samples_by_version: Dict[str, List[BayesSample]] = {}
-        for sample in system_samples:
-            samples_by_version.setdefault(sample.profile_version, []).append(sample)
-
-        for profile_version, user_profile in user_profile_by_version.items():
-            has_user_samples = session.query(BayesSample.id).filter(
-                BayesSample.owner_id == user_id,
-                BayesSample.profile_version == profile_version
-            ).first()
-            if has_user_samples:
-                continue
-
-            for sample in samples_by_version.get(profile_version, []):
-                copied_sample = BayesSample(
-                    owner_id=user_id,
-                    profile_id=user_profile.id if user_profile else None,
-                    profile_version=sample.profile_version,
-                    name=sample.name,
-                    vector=list(sample.vector or []),
-                    label=sample.label,
-                    source=sample.source or "preset",
-                    item_id=sample.item_id,
-                    note=sample.note,
-                )
-                session.add(copied_sample)
     
     # ============== 用户管理 ==============
     
@@ -1046,13 +901,6 @@ class PostgresAdapter(StorageInterface):
             is_recommended = bool(ai_analysis.get("is_recommended", False))
 
         recommendation_score = result_data.get("推荐度")
-        if recommendation_score is None:
-            score_v2 = ai_analysis.get("recommendation_score_v2")
-            if isinstance(score_v2, dict):
-                raw_score = score_v2.get("recommendation_score")
-                if isinstance(raw_score, (int, float)):
-                    recommendation_score = float(raw_score)
-
         product_info = result_data.get("商品信息")
         if not isinstance(product_info, dict):
             product_info = {}
@@ -1361,222 +1209,7 @@ class PostgresAdapter(StorageInterface):
                     details={"count": count, "item_ids": item_ids if item_ids else None},
                 ))
             return count
-    
-    # ============== 贝叶斯配置管理 ==============
-    
-    def _find_effective_bayes_profile(
-        self,
-        session: DBSession,
-        version: str,
-        owner_id: Optional[str] = None
-    ) -> Optional[BayesProfile]:
-        """查询生效的贝叶斯配置（用户优先，系统回退）。"""
-        query = session.query(BayesProfile).filter(BayesProfile.version == version)
-        if owner_id:
-            user_profile = query.filter(BayesProfile.owner_id == owner_id).first()
-            if user_profile:
-                return user_profile
-        return query.filter(BayesProfile.owner_id == None).first()
 
-    def _serialize_bayes_samples(self, samples: List[BayesSample]) -> Dict[str, List[Dict[str, Any]]]:
-        """将样本列表转换为兼容原 JSON 配置的 _samples 结构。"""
-        buckets: Dict[str, List[Dict[str, Any]]] = {"可信": [], "不可信": []}
-        for sample in samples:
-            sample_id = str(sample.id) if sample.id else ""
-            normalized_sample = {
-                "id": sample_id,
-                "name": sample.name or "样本",
-                "vector": list(sample.vector or []),
-                "label": int(sample.label or 0),
-                "source": sample.source or "preset",
-                "item_id": sample.item_id,
-                "note": sample.note,
-                "timestamp": sample.created_at.isoformat() if sample.created_at else "",
-            }
-            bucket = "可信" if int(sample.label or 0) == 1 else "不可信"
-            buckets.setdefault(bucket, []).append(normalized_sample)
-        return buckets
-
-    def _extract_bayes_samples_from_payload(self, profile_data: Dict[str, Any]) -> List[Dict[str, Any]]:
-        """从配置 payload 中提取样本，便于落库。"""
-        samples: List[Dict[str, Any]] = []
-        raw_samples = profile_data.get("_samples")
-        if not isinstance(raw_samples, dict):
-            return samples
-
-        for bucket, label in (("可信", 1), ("不可信", 0)):
-            bucket_samples = raw_samples.get(bucket)
-            if not isinstance(bucket_samples, list):
-                continue
-            for item in bucket_samples:
-                if not isinstance(item, dict):
-                    continue
-                vector = item.get("vector")
-                if not isinstance(vector, list):
-                    continue
-                try:
-                    normalized_vector = [float(x) for x in vector]
-                except (TypeError, ValueError):
-                    continue
-                samples.append(
-                    {
-                        "name": item.get("name") or "导入样本",
-                        "vector": normalized_vector,
-                        "label": label,
-                        "source": str(item.get("source") or "preset"),
-                        "item_id": item.get("item_id"),
-                        "note": item.get("note"),
-                    }
-                )
-        return samples
-
-    def get_bayes_profile(self, version: str, owner_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
-        """获取贝叶斯配置（用户优先，系统回退，附带样本兼容字段）。"""
-        normalized_version = str(version or "").replace(".json", "").strip()
-        if not normalized_version:
-            return None
-
-        with self.get_session() as session:
-            effective_profile = self._find_effective_bayes_profile(session, normalized_version, owner_id=owner_id)
-            if not effective_profile:
-                return None
-
-            profile_dict = self._to_dict(effective_profile)
-            sample_owner_conditions = []
-            if owner_id:
-                sample_owner_conditions.append(BayesSample.owner_id == owner_id)
-            sample_owner_conditions.append(BayesSample.owner_id == None)
-            samples = session.query(BayesSample).filter(
-                BayesSample.profile_version == normalized_version,
-                or_(*sample_owner_conditions)
-            ).all()
-
-            profile_dict["version"] = normalized_version
-            profile_dict.setdefault("feature_names", list(self.DEFAULT_BAYES_FEATURE_NAMES))
-            profile_dict["_samples"] = self._serialize_bayes_samples(samples)
-            profile_dict.setdefault("_priors_mode", "auto_from_samples")
-            profile_dict.setdefault("_stats_mode", "auto_from_samples")
-            profile_dict.setdefault("_min_variance", 1e-4)
-            return profile_dict
-    
-    def save_bayes_profile(self, profile_data: Dict[str, Any], owner_id: Optional[str] = None) -> Dict[str, Any]:
-        """保存贝叶斯配置，并在提供 _samples 时同步样本。"""
-        normalized_version = str(profile_data.get("version") or "bayes_v1").replace(".json", "").strip() or "bayes_v1"
-        normalized_owner = str(owner_id).strip() if owner_id else None
-
-        payload = {
-            "owner_id": normalized_owner,
-            "version": normalized_version,
-            "display_name": profile_data.get("display_name") or normalized_version,
-            "recommendation_fusion": profile_data.get("recommendation_fusion"),
-            "bayes_feature_rules": profile_data.get("bayes_feature_rules"),
-            "is_default": bool(profile_data.get("is_default", False)),
-        }
-        sample_payloads = self._extract_bayes_samples_from_payload(profile_data)
-
-        with self.get_session() as session:
-            existing = session.query(BayesProfile).filter(
-                BayesProfile.version == normalized_version,
-                BayesProfile.owner_id == normalized_owner
-            ).first()
-
-            if existing:
-                existing.display_name = payload["display_name"]
-                existing.recommendation_fusion = payload["recommendation_fusion"]
-                existing.bayes_feature_rules = payload["bayes_feature_rules"]
-                existing.is_default = payload["is_default"]
-                profile_row = existing
-            else:
-                profile_row = BayesProfile(**payload)
-                session.add(profile_row)
-                session.flush()
-
-            if "_samples" in profile_data:
-                sample_query = session.query(BayesSample).filter(
-                    BayesSample.profile_version == normalized_version
-                )
-                if normalized_owner:
-                    sample_query = sample_query.filter(BayesSample.owner_id == normalized_owner)
-                else:
-                    sample_query = sample_query.filter(BayesSample.owner_id == None)
-                sample_query.delete(synchronize_session=False)
-
-                for sample_data in sample_payloads:
-                    session.add(
-                        BayesSample(
-                            owner_id=normalized_owner,
-                            profile_id=profile_row.id,
-                            profile_version=normalized_version,
-                            name=sample_data.get("name"),
-                            vector=sample_data.get("vector") or [],
-                            label=int(sample_data.get("label", 0)),
-                            source=str(sample_data.get("source") or "preset"),
-                            item_id=sample_data.get("item_id"),
-                            note=sample_data.get("note"),
-                        )
-                    )
-
-            session.flush()
-            response_profile = self._to_dict(profile_row)
-            sample_owner_conditions = []
-            if normalized_owner:
-                sample_owner_conditions.append(BayesSample.owner_id == normalized_owner)
-            sample_owner_conditions.append(BayesSample.owner_id == None)
-            current_samples = session.query(BayesSample).filter(
-                BayesSample.profile_version == normalized_version,
-                or_(*sample_owner_conditions)
-            ).all()
-            response_profile["version"] = normalized_version
-            response_profile.setdefault("feature_names", list(self.DEFAULT_BAYES_FEATURE_NAMES))
-            response_profile["_samples"] = self._serialize_bayes_samples(current_samples)
-            response_profile.setdefault("_priors_mode", "auto_from_samples")
-            response_profile.setdefault("_stats_mode", "auto_from_samples")
-            response_profile.setdefault("_min_variance", 1e-4)
-            return response_profile
-    
-    def list_bayes_profiles(self, owner_id: Optional[str] = None, include_system: bool = True) -> List[Dict[str, Any]]:
-        """获取贝叶斯配置列表。"""
-        with self.get_session() as session:
-            query = session.query(BayesProfile)
-            conditions = []
-            if owner_id:
-                conditions.append(BayesProfile.owner_id == owner_id)
-            if include_system:
-                conditions.append(BayesProfile.owner_id == None)
-
-            if conditions:
-                query = query.filter(or_(*conditions))
-            elif owner_id is None:
-                query = query.filter(BayesProfile.owner_id == None)
-
-            profiles = query.all()
-            return [self._to_dict(profile) for profile in profiles]
-
-    def delete_bayes_profile(self, version: str, owner_id: Optional[str] = None) -> bool:
-        """删除贝叶斯配置。"""
-        normalized_version = str(version or "").replace(".json", "").strip()
-        if not normalized_version:
-            return False
-
-        normalized_owner = str(owner_id).strip() if owner_id else None
-        with self.get_session() as session:
-            query = session.query(BayesProfile).filter(BayesProfile.version == normalized_version)
-            if normalized_owner:
-                query = query.filter(BayesProfile.owner_id == normalized_owner)
-            else:
-                query = query.filter(BayesProfile.owner_id == None)
-
-            profile = query.first()
-            if not profile:
-                return False
-
-            session.query(BayesSample).filter(
-                BayesSample.profile_version == normalized_version,
-                BayesSample.owner_id == (normalized_owner if normalized_owner else None)
-            ).delete(synchronize_session=False)
-            session.delete(profile)
-            session.flush()
-            return True
 
     # ============== Prompt 模板管理 ==============
 
@@ -1661,191 +1294,6 @@ class PostgresAdapter(StorageInterface):
             session.flush()
             return self._to_dict(created)
 
-    def delete_prompt_template(self, id_or_name: str, owner_id: Optional[str] = None) -> bool:
-        """删除 Prompt 模板。"""
-        identity = str(id_or_name or "").strip()
-        if not identity:
-            return False
-
-        normalized_owner = str(owner_id).strip() if owner_id else None
-        with self.get_session() as session:
-            query = session.query(PromptTemplate)
-            try:
-                query = query.filter(PromptTemplate.id == UUID(identity))
-            except (TypeError, ValueError):
-                query = query.filter(PromptTemplate.name == self._normalize_prompt_template_name(identity))
-
-            if normalized_owner:
-                query = query.filter(PromptTemplate.owner_id == normalized_owner)
-            else:
-                query = query.filter(PromptTemplate.owner_id == None)
-
-            count = query.delete(synchronize_session=False)
-            return count > 0
-    
-    # ============== 贝叶斯样本管理 ==============
-    
-    def get_bayes_samples(
-        self, 
-        profile_version: str, 
-        owner_id: Optional[str] = None,
-        label: Optional[int] = None,
-        include_system: bool = True
-    ) -> List[Dict[str, Any]]:
-        """获取贝叶斯样本"""
-        with self.get_session() as session:
-            conditions = [BayesSample.profile_version == profile_version]
-            
-            owner_conditions = []
-            if owner_id:
-                owner_conditions.append(BayesSample.owner_id == owner_id)
-            if include_system:
-                owner_conditions.append(BayesSample.owner_id == None)
-            
-            if owner_conditions:
-                conditions.append(or_(*owner_conditions))
-            
-            if label is not None:
-                conditions.append(BayesSample.label == label)
-            
-            samples = session.query(BayesSample).filter(and_(*conditions)).all()
-            return [self._to_dict(s) for s in samples]
-    
-    def add_bayes_sample(self, sample_data: Dict[str, Any], owner_id: Optional[str] = None) -> Dict[str, Any]:
-        """添加贝叶斯样本"""
-        with self.get_session() as session:
-            if owner_id:
-                sample_data['owner_id'] = owner_id
-            
-            sample = BayesSample(**sample_data)
-            session.add(sample)
-            session.flush()
-            return self._to_dict(sample)
-    
-    def delete_bayes_sample(self, sample_id: str, owner_id: Optional[str] = None) -> bool:
-        """删除贝叶斯样本"""
-        with self.get_session() as session:
-            query = session.query(BayesSample).filter(BayesSample.id == sample_id)
-            if owner_id:
-                query = query.filter(BayesSample.owner_id == owner_id)
-            count = query.delete()
-            return count > 0
-    
-    # ============== 用户反馈管理 ==============
-    
-    def save_feedback(
-        self, 
-        user_id: str,
-        result_id: str, 
-        feedback_type: str, 
-        feature_vector: List[float]
-    ) -> Dict[str, Any]:
-        """保存用户反馈"""
-        if not user_id:
-            raise ValueError("user_id 不能为空")
-
-        try:
-            user_uuid = UUID(str(user_id))
-        except (TypeError, ValueError) as e:
-            raise ValueError("user_id 格式无效") from e
-
-        with self.get_session() as session:
-            resolved_result = None
-
-            # 优先按主键ID匹配，兼容直接传入 monitoring_results.id 的场景
-            try:
-                result_uuid = UUID(str(result_id))
-                resolved_result = session.query(MonitoringResult).filter(
-                    MonitoringResult.id == result_uuid,
-                    MonitoringResult.owner_id == user_uuid
-                ).first()
-            except (TypeError, ValueError):
-                resolved_result = None
-
-            # 回退按 item_id 匹配，兼容前端传入商品ID的场景
-            if not resolved_result:
-                resolved_result = session.query(MonitoringResult).filter(
-                    MonitoringResult.item_id == str(result_id),
-                    MonitoringResult.owner_id == user_uuid
-                ).first()
-
-            if not resolved_result:
-                raise ValueError("未找到当前用户可访问的结果记录，无法保存反馈")
-
-            feedback = UserFeedback(
-                user_id=user_uuid,
-                result_id=resolved_result.id,
-                feedback_type=feedback_type,
-                feature_vector=feature_vector
-            )
-            session.add(feedback)
-            session.flush()
-            return self._to_dict(feedback)
-    
-    def get_feedbacks(
-        self, 
-        user_id: Optional[str] = None,
-        result_id: Optional[str] = None,
-        limit: int = 100
-    ) -> List[Dict[str, Any]]:
-        """获取用户反馈列表"""
-        with self.get_session() as session:
-            query = session.query(UserFeedback)
-            
-            if user_id:
-                query = query.filter(UserFeedback.user_id == user_id)
-            if result_id:
-                query = query.filter(UserFeedback.result_id == result_id)
-            
-            feedbacks = query.order_by(UserFeedback.created_at.desc()).limit(limit).all()
-            return [self._to_dict(f) for f in feedbacks]
-    
-    def delete_feedback(
-        self,
-        user_id: str,
-        result_id: str
-    ) -> bool:
-        """删除指定结果的用户反馈及关联贝叶斯样本"""
-        if not user_id:
-            raise ValueError("user_id 不能为空")
-        try:
-            user_uuid = UUID(str(user_id))
-        except (TypeError, ValueError) as e:
-            raise ValueError("user_id 格式无效") from e
-
-        with self.get_session() as session:
-            resolved_result = None
-            try:
-                result_uuid = UUID(str(result_id))
-                resolved_result = session.query(MonitoringResult).filter(
-                    MonitoringResult.id == result_uuid,
-                    MonitoringResult.owner_id == user_uuid
-                ).first()
-            except (TypeError, ValueError):
-                resolved_result = None
-
-            if not resolved_result:
-                resolved_result = session.query(MonitoringResult).filter(
-                    MonitoringResult.item_id == str(result_id),
-                    MonitoringResult.owner_id == user_uuid
-                ).first()
-
-            if not resolved_result:
-                return False
-
-            deleted = session.query(UserFeedback).filter(
-                UserFeedback.user_id == user_uuid,
-                UserFeedback.result_id == resolved_result.id
-            ).delete(synchronize_session=False)
-
-            session.query(BayesSample).filter(
-                BayesSample.item_id == str(result_id),
-                BayesSample.source == 'user',
-                BayesSample.owner_id == user_uuid
-            ).delete(synchronize_session=False)
-
-            return deleted > 0
-    
     # ============== AI标准管理 ==============
     
     def get_ai_criteria(self, criteria_id: str) -> Optional[Dict[str, Any]]:
@@ -2275,7 +1723,6 @@ class PostgresAdapter(StorageInterface):
         }
 
 
-    
     def save_user_platform_account(self, user_id: str, account_data: Dict[str, Any]) -> Dict[str, Any]:
         """保存用户平台账号"""
         with self.get_session() as session:

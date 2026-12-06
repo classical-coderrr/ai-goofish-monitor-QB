@@ -272,134 +272,17 @@ async function updateNotificationSettings(settings) {
     }
 }
 
-async function fetchPrompts() {
-    try {
-        const response = await fetch('/api/prompts');
-        if (!response.ok) throw new Error('无法获取Prompt列表');
-        return await response.json();
-    } catch (error) {
-        console.error(error);
-        return [];
-    }
-}
 
-async function fetchPromptContent(filename) {
-    try {
-        const response = await fetch(`/api/prompts/${filename}`);
-        if (!response.ok) throw new Error(`无法获取Prompt文件 ${filename} 的内容`);
-        return await response.json();
-    } catch (error) {
-        console.error(error);
-        return null;
-    }
-}
 
-async function updatePrompt(filename, content) {
-    try {
-        const response = await fetch(`/api/prompts/${filename}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ content: content }),
-        });
-        if (!response.ok) {
-            const errorData = await response.json();
-            throw new Error(errorData.detail || '更新Prompt失败');
-        }
-        return await response.json();
-    } catch (error) {
-        console.error(`无法更新Prompt ${filename}:`, error);
-        Notification.error(`错误: ${error.message}`);
-        return null;
-    }
-}
 
-async function fetchBayesProfiles() {
-    try {
-        const response = await fetch('/api/bayes');
-        if (!response.ok) throw new Error('无法获取Bayes列表');
-        return await response.json();
-    } catch (error) {
-        console.error(error);
-        return null;
-    }
-}
 
-async function fetchBayesGuide() {
-    try {
-        const response = await fetch('/api/guides/bayes');
-        if (!response.ok) throw new Error('无法获取Bayes指引');
-        return await response.json();
-    } catch (error) {
-        console.error(error);
-        return null;
-    }
-}
 
-async function fetchBayesContent(filename) {
-    try {
-        const response = await fetch(`/api/bayes/${filename}`);
-        if (!response.ok) throw new Error(`无法获取Bayes文件 ${filename} 的内容`);
-        return await response.json();
-    } catch (error) {
-        console.error(error);
-        return null;
-    }
-}
 
-async function updateBayes(filename, content) {
-    try {
-        const response = await fetch(`/api/bayes/${filename}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ content: content }),
-        });
-        if (!response.ok) {
-            const errorData = await response.json();
-            throw new Error(errorData.detail || '更新Bayes失败');
-        }
-        return await response.json();
-    } catch (error) {
-        console.error(`无法更新Bayes ${filename}:`, error);
-        Notification.error(`错误: ${error.message}`);
-        return null;
-    }
-}
 
-async function createBayesProfile(filename, content) {
-    try {
-        const response = await fetch('/api/bayes', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ filename, content }),
-        });
-        if (!response.ok) {
-            const errorData = await response.json();
-            throw new Error(errorData.detail || '创建Bayes文件失败');
-        }
-        return await response.json();
-    } catch (error) {
-        console.error('无法创建Bayes文件:', error);
-        Notification.error(`错误: ${error.message}`);
-        return null;
-    }
-}
 
-async function deleteBayesProfile(filename) {
-    try {
-        const response = await fetch(`/api/bayes/${filename}`, {
-            method: 'DELETE',
-        });
-        if (!response.ok) {
-            const errorData = await response.json();
-            throw new Error(errorData.detail || '删除Bayes文件失败');
-        }
-        return await response.json();
-    } catch (error) {
-        console.error('无法删除Bayes文件:', error);
-        Notification.error(`错误: ${error.message}`);
-        return null;
-    }
-}
+
+
+
 
 async function createTaskWithAI(data) {
     try {
@@ -609,70 +492,11 @@ async function requestResultReprocess(payload) {
     }
 }
 
-async function submitBayesFeedback(payload, options = {}) {
-    const { silent = false } = options;
-    try {
-        const response = await fetch('/api/system/bayes/feedback', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload),
-        });
-        const data = await response.json();
-        if (!response.ok) {
-            throw new Error(data.detail || '提交反馈失败');
-        }
-        return data;
-    } catch (error) {
-        console.error('提交反馈失败:', error);
-        if (!silent) {
-            Notification.error(`错误: ${error.message}`);
-        }
-        return null;
-    }
-}
 
-async function cancelBayesFeedback(resultId, options = {}) {
-    const { silent = false } = options;
-    try {
-        const params = new URLSearchParams({ result_id: resultId });
-        const response = await fetch(`/api/system/bayes/feedback?${params}`, {
-            method: 'DELETE',
-        });
-        const data = await response.json();
-        if (!response.ok) {
-            throw new Error(data.detail || '取消反馈失败');
-        }
-        return data;
-    } catch (error) {
-        console.error('取消反馈失败:', error);
-        if (!silent) {
-            Notification.error(`错误: ${error.message}`);
-        }
-        return null;
-    }
-}
 
-async function submitBayesBatchFeedback(payload, options = {}) {
-    const { silent = false } = options;
-    try {
-        const response = await fetch('/api/system/bayes/feedback/batch', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload),
-        });
-        const data = await response.json();
-        if (!response.ok) {
-            throw new Error(data.detail || '批量提交反馈失败');
-        }
-        return data;
-    } catch (error) {
-        console.error('批量提交反馈失败:', error);
-        if (!silent) {
-            Notification.error(`错误: ${error.message}`);
-        }
-        return null;
-    }
-}
+
+
+
 
 async function fetchResultContent(filename, recommendedOnly, taskName, keyword, aiCriteria, sortBy, sortOrder, manualKeyword, minProfit = null, salesMinimums = {}, workflowView = null) {
     try {
@@ -807,87 +631,6 @@ async function exportLogs(days = 7) {
         return true;
     } catch (error) {
         console.error("无法导出日志包:", error);
-        Notification.error(`错误: ${error.message}`);
-        return null;
-    }
-}
-
-// --- 定时任务 API ---
-async function fetchScheduledJobs() {
-    try {
-        const response = await fetch('/api/scheduled-jobs');
-        if (!response.ok) throw new Error('无法获取定时任务列表');
-        const data = await response.json();
-        latestScheduledJobs = Array.isArray(data && data.jobs) ? data.jobs.slice() : [];
-        if (typeof refreshSidebarStatsBadges === 'function') {
-            refreshSidebarStatsBadges();
-        }
-        return data;
-    } catch (error) {
-        console.error(error);
-        return null;
-    }
-}
-
-async function skipScheduledJob(jobId) {
-    try {
-        const response = await fetch(`/api/scheduled-jobs/${jobId}/skip`, { method: 'POST' });
-        if (!response.ok) {
-            const err = await response.json();
-            throw new Error(err.detail || '跳过任务失败');
-        }
-        return await response.json();
-    } catch (error) {
-        console.error(error);
-        Notification.error(`错误: ${error.message}`);
-        return null;
-    }
-}
-
-async function runScheduledJobNow(jobId) {
-    try {
-        const response = await fetch(`/api/scheduled-jobs/${jobId}/run-now`, { method: 'POST' });
-        if (!response.ok) {
-            const err = await response.json();
-            throw new Error(err.detail || '立即执行失败');
-        }
-        return await response.json();
-    } catch (error) {
-        console.error(error);
-        Notification.error(`错误: ${error.message}`);
-        return null;
-    }
-}
-
-async function updateScheduledJobCron(taskId, cron) {
-    try {
-        const response = await fetch(`/api/scheduled-jobs/${taskId}/cron`, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ cron: cron })
-        });
-        if (!response.ok) {
-            const err = await response.json();
-            throw new Error(err.detail || '更新Cron失败');
-        }
-        return await response.json();
-    } catch (error) {
-        console.error(error);
-        Notification.error(`错误: ${error.message}`);
-        return null;
-    }
-}
-
-async function cancelScheduledTask(taskId) {
-    try {
-        const response = await fetch(`/api/scheduled-jobs/${taskId}/cancel`, { method: 'POST' });
-        if (!response.ok) {
-            const err = await response.json();
-            throw new Error(err.detail || '取消任务失败');
-        }
-        return await response.json();
-    } catch (error) {
-        console.error(error);
         Notification.error(`错误: ${error.message}`);
         return null;
     }

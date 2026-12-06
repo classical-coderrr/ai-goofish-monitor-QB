@@ -88,8 +88,8 @@ class AnalysisFallbackTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(params["messages"], requests[0]["messages"])
             self.assertEqual(params["model"], "fake-model")
         self.assertEqual(self.namespace["ai_call_failure_count"], 2)
-        self.assertEqual(result["recommendation_score_v2"]["recommendation_score"], 74)
-        self.scorer.assert_called_once_with(owner_id="owner-a", bayes_profile="fixture-bayes")
+        self.assertNotIn("recommendation_score_v2", result)
+        self.scorer.assert_not_called()
 
     async def test_default_off_keeps_original_parameters(self):
         self.create.side_effect = [bad_parameter(), call_sites.response(json.dumps(call_sites.valid_analysis()))]
@@ -312,33 +312,33 @@ class PrivateSettingsTests(unittest.IsolatedAsyncioTestCase):
 
 
 class WorkerAndConfigTests(unittest.TestCase):
-    def test_both_workers_override_inherited_flags_and_accessor_reads_them(self):
-        for path in ("src/web/task_manager.py", "src/web/scheduler.py"):
-            storage = mock.Mock()
-            configs = {
-                owner: {"api_key": "fixture", "api_base_url": "https://fixture.invalid", "model": "fixture", "extra_config": extra}
-                for owner, extra in (("a", {FLAG: True}), ("b", {}), ("c", {FLAG: False}), ("d", {FLAG: "true"}))
-            }
-            storage.get_default_api_config.side_effect = lambda owner: configs[owner]
-            namespace = call_sites.load_functions(path, {"_apply_owner_ai_env_overrides", "_parse_bool_for_env"}, {
-                "Dict": Dict, "Optional": Optional, "is_multi_user_mode": lambda: True,
-                "get_storage": lambda: storage, "logger": mock.Mock(),
+    def test_worker_overrides_inherited_flags_and_accessor_reads_them(self):
+        path = "src/web/task_manager.py"
+        storage = mock.Mock()
+        configs = {
+            owner: {"api_key": "fixture", "api_base_url": "https://fixture.invalid", "model": "fixture", "extra_config": extra}
+            for owner, extra in (("a", {FLAG: True}), ("b", {}), ("c", {FLAG: False}), ("d", {FLAG: "true"}))
+        }
+        storage.get_default_api_config.side_effect = lambda owner: configs[owner]
+        namespace = call_sites.load_functions(path, {"_apply_owner_ai_env_overrides", "_parse_bool_for_env"}, {
+            "Dict": Dict, "Optional": Optional, "is_multi_user_mode": lambda: True,
+            "get_storage": lambda: storage, "logger": mock.Mock(),
+        })
+        inherited = {FLAG: "true", RUNTIME_FLAG: "true"}
+        for owner in configs:
+            child = dict(inherited)
+            namespace["_apply_owner_ai_env_overrides"](child, owner)
+            self.assertNotIn(FLAG, child)
+            self.assertEqual(child[RUNTIME_FLAG], "true" if owner == "a" else "false")
+            config_namespace = call_sites.load_functions("src/config.py", {FLAG, "_get_runtime_override_value"}, {
+                "os": SimpleNamespace(environ=child), "get_env_value": lambda key, default: "true",
             })
-            inherited = {FLAG: "true", RUNTIME_FLAG: "true"}
-            for owner in configs:
-                child = dict(inherited)
-                namespace["_apply_owner_ai_env_overrides"](child, owner)
-                self.assertNotIn(FLAG, child)
-                self.assertEqual(child[RUNTIME_FLAG], "true" if owner == "a" else "false")
-                config_namespace = call_sites.load_functions("src/config.py", {FLAG, "_get_runtime_override_value"}, {
-                    "os": SimpleNamespace(environ=child), "get_env_value": lambda key, default: "true",
-                })
-                self.assertIs(config_namespace[FLAG](), owner == "a")
-            self.assertEqual(inherited, {FLAG: "true", RUNTIME_FLAG: "true"})
-            storage.get_default_api_config.side_effect = RuntimeError("synthetic storage failure")
-            with self.assertRaises(RuntimeError):
-                namespace["_apply_owner_ai_env_overrides"](dict(inherited), "a")
-            namespace["logger"].error.assert_called_once()
+            self.assertIs(config_namespace[FLAG](), owner == "a")
+        self.assertEqual(inherited, {FLAG: "true", RUNTIME_FLAG: "true"})
+        storage.get_default_api_config.side_effect = RuntimeError("synthetic storage failure")
+        with self.assertRaises(RuntimeError):
+            namespace["_apply_owner_ai_env_overrides"](dict(inherited), "a")
+        namespace["logger"].error.assert_called_once()
 
     def test_file_environment_serializes_boolean_and_preserves_omitted_value(self):
         for settings in ({FLAG: False}, {}):

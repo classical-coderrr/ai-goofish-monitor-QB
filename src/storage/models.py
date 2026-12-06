@@ -141,7 +141,7 @@ class Task(Base):
     personal_only = Column(Boolean, default=True)
     min_price = Column(Float, nullable=True)
     max_price = Column(Float, nullable=True)
-    cron = Column(String(50), nullable=True)
+    cron = Column(String(50), nullable=True)  # 保留已发行数据库的结构兼容
     filters = Column(JSONB, nullable=True)  # 高级筛选条件
     bayes_profile = Column(String(100), default='bayes_v1')
     ai_criteria_id = Column(UUID(as_uuid=True), ForeignKey('ai_criteria.id'), nullable=True)
@@ -209,6 +209,7 @@ class ProcessedItem(Base):
 
 # ============== 贝叶斯相关 ==============
 
+# BayesProfile、BayesSample 和 UserFeedback 仅维持已发行 schema 与备份兼容，不再提供业务接口或初始化数据。
 class BayesProfile(Base):
     """贝叶斯配置表"""
     __tablename__ = 'bayes_profiles'

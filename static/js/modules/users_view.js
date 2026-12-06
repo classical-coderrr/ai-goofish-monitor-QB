@@ -30,11 +30,9 @@ const GROUP_CODE_LABELS = {
 const PAGE_LABELS = {
     tasks: '任务管理',
     accounts: '账号管理',
-    scheduled: '定时任务',
     results: '结果查看',
     logs: '运行日志',
     notifications: '通知配置',
-    'model-management': '模型管理',
     settings: '系统设置',
     'user-data': '用户数据'
 };
@@ -94,12 +92,10 @@ function renderGroupBadges(groupList) {
 function getPagePermissionCategory(pageName) {
     const map = {
         tasks: 'tasks',
-        scheduled: 'tasks',
         results: 'results',
         logs: 'results',
         accounts: 'accounts',
         notifications: 'notify',
-        'model-management': 'ai',
         settings: 'admin',
         'user-data': null
     };

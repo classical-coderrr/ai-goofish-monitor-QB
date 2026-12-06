@@ -61,10 +61,8 @@ class Task(KeywordExclusionTaskSettings, VisualFilterSettings):
     min_price: Optional[Union[str, int, float]] = None
     max_price: Optional[Union[str, int, float]] = None
     price_sort_order: str = Field("desc", pattern="^(asc|desc|default)$")
-    cron: Optional[str] = None
     ai_prompt_base_file: str
     ai_prompt_criteria_file: str
-    bayes_profile: Optional[str] = "bayes_v1"
     is_running: Optional[bool] = False
     generating_ai_criteria: Optional[bool] = False
     bound_account: Optional[str] = None  # 绑定的咸鱼账号名
@@ -101,10 +99,8 @@ class TaskUpdate(KeywordExclusionSettings, VisualFilterSettings):
     min_price: Optional[Union[str, int, float]] = None
     max_price: Optional[Union[str, int, float]] = None
     price_sort_order: Optional[str] = Field(None, pattern="^(asc|desc|default)$")
-    cron: Optional[str] = None
     ai_prompt_base_file: Optional[str] = None
     ai_prompt_criteria_file: Optional[str] = None
-    bayes_profile: Optional[str] = None
     is_running: Optional[bool] = None
     generating_ai_criteria: Optional[bool] = None
     bound_account: Optional[str] = None
@@ -137,8 +133,6 @@ class TaskGenerateRequest(KeywordExclusionTaskSettings, VisualFilterSettings):
     max_price: Optional[str] = None
     price_sort_order: str = Field("desc", pattern="^(asc|desc|default)$")
     max_pages: int = 3
-    cron: Optional[str] = None
-    bayes_profile: Optional[str] = "bayes_v1"
     free_shipping: bool = False
     inspection_service: bool = False
     account_assurance: bool = False
@@ -167,9 +161,7 @@ class TaskGenerateRequestWithReference(KeywordExclusionTaskSettings, VisualFilte
     max_price: Optional[str] = None
     price_sort_order: str = Field("desc", pattern="^(asc|desc|default)$")
     max_pages: int = 3
-    cron: Optional[str] = None
     reference_file: Optional[str] = None
-    bayes_profile: Optional[str] = "bayes_v1"
     free_shipping: bool = False
     inspection_service: bool = False
     account_assurance: bool = False
@@ -198,10 +190,6 @@ class PromptUpdate(BaseModel):
 
 
 class LoginStateUpdate(BaseModel):
-    content: str
-
-
-class BayesUpdate(BaseModel):
     content: str
 
 
@@ -239,11 +227,6 @@ class NotificationSettings(BaseModel):
     DINGTALK_ENABLED: Optional[bool] = False
     PCURL_TO_MOBILE: Optional[bool] = True
     NOTIFY_AFTER_TASK_COMPLETE: Optional[bool] = True
-
-
-class NewPromptRequest(BaseModel):
-    filename: str
-    content: str
 
 
 class DeleteResultItemRequest(BaseModel):

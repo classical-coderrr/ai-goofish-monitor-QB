@@ -1,89 +1,4 @@
 // 调度渲染与排序
-function formatScheduledNextRunTime(nextRunTime) {
-    if (!nextRunTime) return '未知';
-    return new Date(nextRunTime).toLocaleString('zh-CN', {
-        year: 'numeric', month: '2-digit', day: '2-digit',
-        hour: '2-digit', minute: '2-digit', second: '2-digit'
-    });
-}
-
-function renderScheduledJobsTable(data) {
-    if (!data || !data.jobs || data.jobs.length === 0) {
-        return '<p>当前没有调度中的定时任务。请在"任务管理"中启用带有 Cron 表达式的任务。</p>';
-    }
-
-    const isMobile = isMobileLayout();
-    if (isMobile) {
-        const cards = data.jobs.map(job => {
-            const nextRunTime = formatScheduledNextRunTime(job.next_run_time);
-            const executionOrder = job.execution_order || '-';
-            return `
-                <div class="scheduled-card" data-job-id="${job.job_id}" data-task-id="${job.task_id}">
-                    <div class="scheduled-card-header">
-                        <div class="scheduled-title">${job.task_name}</div>
-                        <span class="scheduled-order-pill">执行顺序 ${executionOrder}</span>
-                    </div>
-                    <div class="scheduled-card-body">
-                        <div class="scheduled-row">
-                            <span>Cron 定时</span>
-                            <input type="text" class="cron-input scheduled-cron-input" value="${job.cron || ''}" placeholder="分 时 日 月 周">
-                        </div>
-                        <div class="scheduled-row">
-                            <span>下一次执行时间</span>
-                            <span class="scheduled-next-time">${nextRunTime}</span>
-                        </div>
-                    </div>
-                    <div class="scheduled-card-actions">
-                        <button class="action-btn run-now-btn scheduled-action-btn is-run" data-job-id="${job.job_id}">立刻执行</button>
-                        <button class="action-btn skip-job-btn scheduled-action-btn is-skip" data-job-id="${job.job_id}">跳过本次</button>
-                        <button class="action-btn cancel-job-btn scheduled-action-btn is-cancel" data-task-id="${job.task_id}">取消任务</button>
-                    </div>
-                </div>`;
-        }).join('');
-
-        return `<div class="scheduled-cards">${cards}</div>`;
-    }
-
-    const tableHeader = `
-            <thead>
-                <tr>
-                    <th></th>
-                    <th>执行顺序</th>
-                    <th>任务名称</th>
-                    <th>Cron 定时</th>
-                    <th>下一次执行时间</th>
-                    <th>操作</th>
-                </tr>
-            </thead>`;
-
-    const tableBody = data.jobs.map(job => {
-        const nextRunTime = formatScheduledNextRunTime(job.next_run_time);
-
-        return `
-            <tr data-job-id="${job.job_id}" data-task-id="${job.task_id}">
-                <td style="text-align: center;" class="drag-handle-cell">
-                    <span class="drag-handle" draggable="true" title="Drag">::</span>
-                </td>
-                <td style="text-align: center; font-weight: bold; color: #1890ff;">${job.execution_order || '-'}</td>
-                <td style="text-align: center;">${job.task_name}</td>
-                <td style="text-align: center;">
-                    <input type="text" class="cron-input" value="${job.cron || ''}" 
-                           placeholder="分 时 日 月 周" style="width: 120px; text-align: center;">
-                </td>
-                <td style="text-align: center;">${nextRunTime}</td>
-                <td style="text-align: center;">
-                    <div class="scheduled-action-buttons">
-                        <button class="action-btn run-now-btn scheduled-action-btn is-run" data-job-id="${job.job_id}">立刻执行</button>
-                        <button class="action-btn skip-job-btn scheduled-action-btn is-skip" data-job-id="${job.job_id}">跳过本次</button>
-                        <button class="action-btn cancel-job-btn scheduled-action-btn is-cancel" data-task-id="${job.task_id}">取消任务</button>
-                    </div>
-                </td>
-            </tr>`;
-    }).join('');
-
-    return `<table class="tasks-table scheduled-table">${tableHeader}<tbody>${tableBody}</tbody></table>`;
-}
-
 function arraysEqual(a, b) {
     if (!Array.isArray(a) || !Array.isArray(b) || a.length != b.length) return false;
     for (let i = 0; i < a.length; i += 1) {
@@ -150,38 +65,10 @@ function getTaskOrderFromTable(table) {
         .filter(id => Number.isFinite(id));
 }
 
-function getScheduledOrderFromTable(table) {
-    return Array.from(table.querySelectorAll('tbody tr[data-task-id]'))
-        .map(row => Number(row.dataset.taskId))
-        .filter(id => Number.isFinite(id));
-}
-
-function getScheduledOrderFromCards(container) {
-    return Array.from(container.querySelectorAll('.scheduled-card[data-task-id]'))
-        .map(card => Number(card.dataset.taskId))
-        .filter(id => Number.isFinite(id));
-}
-
 function getAccountOrderFromTable(table) {
     return Array.from(table.querySelectorAll('tbody tr[data-account-name]'))
         .map(row => row.dataset.accountName)
         .filter(name => name);
-}
-
-function buildScheduledFullOrder(orderedScheduledIds) {
-    if (!Array.isArray(latestTasks) || latestTasks.length === 0) return orderedScheduledIds;
-    const scheduledSet = new Set(orderedScheduledIds);
-    const next = [];
-    let scheduledIndex = 0;
-    latestTasks.forEach(task => {
-        if (scheduledSet.has(task.id)) {
-            next.push(orderedScheduledIds[scheduledIndex]);
-            scheduledIndex += 1;
-        } else {
-            next.push(task.id);
-        }
-    });
-    return next;
 }
 
 function setupTableReorder(container, options) {
@@ -580,83 +467,6 @@ function setupAccountsReorder(container) {
     }
 }
 
-function setupScheduledReorder(container, refreshCallback) {
-    if (!container) return;
-    const isTouch = window.matchMedia('(hover: none) and (pointer: coarse)').matches;
-    const table = container.querySelector('table.scheduled-table');
-    const cards = container.querySelector('.scheduled-cards');
-
-    if (isTouch && cards) {
-        const options = {
-            key: 'ScheduledCards',
-            itemSelector: '.scheduled-card',
-            cancelSelector: 'button, a, input, select, textarea, .scheduled-action-btn',
-            placeholderType: 'card',
-            collectOrder: getScheduledOrderFromCards,
-            onReorder: async (order) => {
-                if (!Array.isArray(latestTasks) || latestTasks.length === 0) {
-                    await fetchTasks();
-                }
-                const fullOrder = buildScheduledFullOrder(order);
-                if (!Array.isArray(fullOrder) || fullOrder.length !== latestTasks.length) {
-                    Notification.error('Reorder failed: incomplete order');
-                    return;
-                }
-                const result = await reorderTasksOrder(fullOrder);
-                if (result) {
-                    const tasks = await fetchTasks();
-                    if (!tasks) {
-                        applyTaskOrderLocally(fullOrder);
-                    }
-                    if (typeof refreshCallback === 'function') {
-                        await refreshCallback();
-                    }
-                }
-            }
-        };
-
-        setupTouchReorder(cards, options);
-        return;
-    }
-    if (!table) return;
-
-    const options = {
-        key: 'ScheduledTable',
-        rowSelector: 'tbody tr[data-task-id]',
-        handleSelector: '.drag-handle',
-        itemSelector: 'tbody tr[data-task-id]',
-        placeholderType: 'row',
-        cancelSelector: 'button, a, input, select, textarea, .scheduled-action-btn',
-        collectOrder: getScheduledOrderFromTable,
-        onReorder: async (order) => {
-            if (!Array.isArray(latestTasks) || latestTasks.length === 0) {
-                await fetchTasks();
-            }
-            const fullOrder = buildScheduledFullOrder(order);
-            if (!Array.isArray(fullOrder) || fullOrder.length !== latestTasks.length) {
-                Notification.error('Reorder failed');
-                return;
-            }
-            const result = await reorderTasksOrder(fullOrder);
-            if (result) {
-                const tasks = await fetchTasks();
-                if (!tasks) {
-                    applyTaskOrderLocally(fullOrder);
-                }
-                if (typeof refreshCallback === 'function') {
-                    await refreshCallback();
-                }
-            }
-        }
-    };
-
-    if (isTouch) {
-        setupTouchReorder(table, options);
-    } else {
-        setupTableReorder(table, options);
-    }
-}
-
 function renderTasksInto(container, tasks) {
     if (!container) return;
     container.innerHTML = renderTasksTable(tasks);
@@ -668,11 +478,3 @@ function renderAccountsInto(container, accounts) {
     container.innerHTML = renderAccountsTable(accounts);
     setupAccountsReorder(container);
 }
-
-function renderScheduledInto(container, data, refreshCallback) {
-    if (!container) return;
-    container.innerHTML = renderScheduledJobsTable(data);
-    setupScheduledReorder(container, refreshCallback);
-}
-
-

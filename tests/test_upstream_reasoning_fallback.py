@@ -55,14 +55,14 @@ class ReasoningAnalysisTests(unittest.IsolatedAsyncioTestCase):
     def enable(self):
         self.namespace["AI_REASONING_FALLBACK_ENABLED"] = lambda: True
 
-    async def test_opt_in_complete_json_reaches_existing_scorer_once(self):
+    async def test_opt_in_complete_json_preserves_ai_output_without_fusion(self):
         self.enable()
         expected = complete_analysis()
         self.create.return_value = reasoning_response(json.dumps(expected, ensure_ascii=False))
         result = await self.analyze()
         self.assertEqual({key: result[key] for key in expected}, expected)
-        self.assertEqual(result["recommendation_score_v2"]["recommendation_score"], 74)
-        self.scorer.assert_called_once_with(owner_id="owner-a", bayes_profile="fixture-bayes")
+        self.assertNotIn("recommendation_score_v2", result)
+        self.scorer.assert_not_called()
         self.create.assert_awaited_once()
 
     async def test_default_off_keeps_failure_budget(self):
@@ -151,7 +151,8 @@ class ReasoningAnalysisTests(unittest.IsolatedAsyncioTestCase):
         self.create.return_value = reasoning_response(json.dumps(complete_analysis()))
         results = await asyncio.gather(self.analyze("owner-a"), self.analyze("owner-b"))
         self.assertEqual(len(results), 2)
-        self.assertEqual({call.kwargs["owner_id"] for call in self.scorer.call_args_list}, {"owner-a", "owner-b"})
+        self.scorer.assert_not_called()
+        self.assertTrue(all(result["is_recommended"] for result in results))
 
     async def test_images_require_full_visual_summary_before_scoring(self):
         self.enable()
@@ -164,7 +165,7 @@ class ReasoningAnalysisTests(unittest.IsolatedAsyncioTestCase):
         expected = {**complete_analysis(), "visual_summary": visual_summary()}
         self.create.return_value = reasoning_response(json.dumps(expected))
         self.assertEqual((await self.analyze())["visual_summary"], visual_summary())
-        self.scorer.assert_called_once()
+        self.scorer.assert_not_called()
 
     async def test_sdk_preserves_gateway_extension_in_mock_response(self):
         self.enable()
@@ -187,7 +188,7 @@ class ReasoningAnalysisTests(unittest.IsolatedAsyncioTestCase):
                 result = await self.analyze()
         self.assertEqual(result["reason"], expected["reason"])
         self.assertEqual(len(requests), 1)
-        self.scorer.assert_called_once()
+        self.scorer.assert_not_called()
 
 
 class ReasoningSettingsTests(unittest.IsolatedAsyncioTestCase):
@@ -266,27 +267,27 @@ class ReasoningWorkerTests(unittest.TestCase):
     def test_manual_and_scheduled_workers_isolate_owner_switch(self):
         flag = "AI_REASONING_FALLBACK_ENABLED"
         runtime_flag = "GOOFISH_" + flag
-        for path in ("src/web/task_manager.py", "src/web/scheduler.py"):
-            storage = mock.Mock()
-            configs = {
-                "enabled": {"api_key": "fixture", "api_base_url": "https://fixture.invalid", "model": "fixture", "extra_config": {flag: True}},
-                "disabled": {"api_key": "fixture", "api_base_url": "https://fixture.invalid", "model": "fixture", "extra_config": {}},
-            }
-            storage.get_default_api_config.side_effect = lambda owner: configs[owner]
-            namespace = call_sites.load_functions(path, {"_apply_owner_ai_env_overrides", "_parse_bool_for_env"}, {
-                "Dict": Dict, "Optional": Optional, "is_multi_user_mode": lambda: True,
-                "get_storage": lambda: storage, "logger": mock.Mock(),
+        path = "src/web/task_manager.py"
+        storage = mock.Mock()
+        configs = {
+            "enabled": {"api_key": "fixture", "api_base_url": "https://fixture.invalid", "model": "fixture", "extra_config": {flag: True}},
+            "disabled": {"api_key": "fixture", "api_base_url": "https://fixture.invalid", "model": "fixture", "extra_config": {}},
+        }
+        storage.get_default_api_config.side_effect = lambda owner: configs[owner]
+        namespace = call_sites.load_functions(path, {"_apply_owner_ai_env_overrides", "_parse_bool_for_env"}, {
+            "Dict": Dict, "Optional": Optional, "is_multi_user_mode": lambda: True,
+            "get_storage": lambda: storage, "logger": mock.Mock(),
+        })
+        for owner, expected in (("enabled", "true"), ("disabled", "false")):
+            environment = {flag: "true", runtime_flag: "true"}
+            namespace["_apply_owner_ai_env_overrides"](environment, owner)
+            self.assertNotIn(flag, environment)
+            self.assertEqual(environment[runtime_flag], expected)
+            accessor = call_sites.load_functions("src/config.py", {flag, "_get_runtime_override_value"}, {
+                "os": SimpleNamespace(environ=environment),
+                "get_env_value": lambda key, default: "true",
             })
-            for owner, expected in (("enabled", "true"), ("disabled", "false")):
-                environment = {flag: "true", runtime_flag: "true"}
-                namespace["_apply_owner_ai_env_overrides"](environment, owner)
-                self.assertNotIn(flag, environment)
-                self.assertEqual(environment[runtime_flag], expected)
-                accessor = call_sites.load_functions("src/config.py", {flag, "_get_runtime_override_value"}, {
-                    "os": SimpleNamespace(environ=environment),
-                    "get_env_value": lambda key, default: "true",
-                })
-                self.assertIs(accessor[flag](), owner == "enabled")
+            self.assertIs(accessor[flag](), owner == "enabled")
 
 
 if __name__ == "__main__":

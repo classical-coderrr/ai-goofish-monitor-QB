@@ -6,7 +6,7 @@
 
 开发与维护请遵守 [仓库卫生守则](REPOSITORY_HYGIENE.md)，统一管理临时文件、空间预算和安全清理。
 
-> 基于 **Playwright** 与 **AI 多模态模型**的闲鱼智能推荐机器人，采用朴素贝叶斯模型 + AI 人群画像 + AI 视觉判断的**三维加权推荐引擎**，提供完整的 Web 管理界面，自动化过滤商品链接，个性化挑选优质商品，支持多种通知渠道即时触达。
+> 基于 **Playwright** 与 **AI 多模态模型**的闲鱼智能推荐机器人，结合商品图文证据与卖家信息进行 AI 分析，提供完整的 Web 管理界面，自动化过滤商品链接，个性化挑选优质商品，支持多种通知渠道即时触达。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](License)
 [![Python](https://img.shields.io/badge/Python-3.10+-blue.svg)](https://www.python.org/)
@@ -17,13 +17,10 @@
 ## 📖 项目简介
 
 本项目脱胎于 [Usagi-org/ai-goofish-monitor](https://github.com/Usagi-org/ai-goofish-monitor)，经过大量优化升级，在原有基础上引入：
-- **朴素贝叶斯网络模型**：卖家信用、评价、交易时长等多维度先验计算
 - **AI 多模态视觉模型**：商品图片质量、成色、真实性智能分析
 - **人群画像识别**：卖家身份、职业、性别等个性化标签判断
-- **三维加权评分体系**：贝叶斯（40%）+ 视觉AI（35%）+ 置信度（25%）融合加权推荐
 - **全面UI/UX重构**：响应式设计，支持 PC / 平板 / 移动端多端管理
 - **多用户管理系统**：PostgreSQL数据仓库，统一数据管理，支持多用户登录、角色权限、会话管理、独立用户空间
-- **样本打标系统**：生成结果快捷一键打标，一键迭代贝叶斯模型样本数据库，更精准，更量化。
 
 
 > [!IMPORTANT]
@@ -37,9 +34,9 @@
 ## ✨ 核心特性
 
 ### 🎯 智能推荐引擎
-- **三维评分体系**：贝叶斯先验模型 + AI 视觉分析 + 置信度判断，多角度保障推荐质量
+- **AI 证据分析**：结合商品图文、卖家信息和购买需求给出推荐等级与理由
 - **个性化需求定制**：每个任务可独立配置 AI 分析指令（Prompt），支持自然语言描述需求
-- **透明评分机制**：详细的评分计分板，AI 推荐逻辑可视化，决策过程清晰透明
+- **分析结果展示**：展示推荐等级、AI 置信度、判断理由及图片预筛证据
 
 ### 🖥️ Web 管理界面
 - **响应式设计**：完美适配 PC、平板、移动端，提供直观清晰的可视化界面
@@ -49,7 +46,6 @@
 ### 🔍 高级监控功能
 - **精准筛选条件**：支持验货宝、验号担保、包邮、新发布时间、区域三级联动等 6+ 筛选维度
 - **多任务并发**：支持配置多个监控任务，每个任务独立关键词、价格范围、AI 标准
-- **定时任务调度**：灵活的 Cron 表达式配置，自定义监控频率
 
 ### 👥 多账号管理
 - **账号池管理**：支持添加、编辑、删除多个咸鱼cookie账号
@@ -108,20 +104,17 @@
 <details>
 <summary>📱 移动端界面展示</summary>
 
-| 账号管理 | 任务管理 | 结果查看 | 定时任务 |
-|:---:|:---:|:---:|:---:|
-| ![账号管理](images/Example/0.9.8/账号管理-移动端.jpg) | ![任务管理](images/Example/0.9.8/任务管理-移动端.jpg) | ![结果查看](images/Example/0.9.9/结果查看-移动端.jpg) | ![定时任务](images/Example/0.9.8/定时任务-移动端.jpg) |
+| 账号管理 | 任务管理 | 结果查看 |
+|:---:|:---:|:---:|
+| ![账号管理](images/Example/0.9.8/账号管理-移动端.jpg) | ![任务管理](images/Example/0.9.8/任务管理-移动端.jpg) | ![结果查看](images/Example/0.9.9/结果查看-移动端.jpg)
 
 </details>
 
 <details>
 <summary>🔧 其他界面展示</summary>
 
-| 账号管理界面 | 定时任务界面 |
-|:---:|:---:|
-| ![账号管理界面](images/Example/0.9.8/账号管理.png) | ![定时任务界面](images/Example/0.9.8/定时任务.png) |
+![账号管理界面](images/Example/0.9.8/账号管理.png)
 
-![贝叶斯模型管理界面](images/Example/0.9.9/贝叶斯模型管理.png)
 
 </details>
 
@@ -130,64 +123,24 @@
 ## 🆕 版本更新
 最新版本：`V1.1.0.0-beta`（[版本说明与验收边界](docs/RELEASE_1.1.0.0-beta.md)）
 
+已移除贝叶斯先验、融合评分、训练样本反馈及其前端入口和 API。普通 AI 分析、识图和通知仍可使用。已发行 PostgreSQL schema 中的旧表和字段仅保留结构兼容，不再初始化模型或提供训练接口；现有业务记录不自动删除。
+
 完整更新记录请查看：[changelog.md](changelog.md)
 
 ---
 
 ## 🚀 核心工作流程
 
-### 推荐引擎架构
-
-
-![推荐引擎](images/readme/推荐引擎.png)
-
-
-
-<details>
-<summary>推荐引擎</summary>
-
+### 推荐分析流程
 
 ```mermaid
-mindmap
-  root((推荐引擎))
-    贝叶斯模型评分 40%
-      卖家人群画像
-        交易时间维度
-          依据：交易记录横跨数年
-          结论：符合个人卖家特征
-        售卖行为维度
-          依据：商品品类多元
-          结论：售卖个人闲置
-        购买行为维度
-          依据：无进货迹象
-          结论：个人消费属性
-      卖家信用资质
-        信用等级
-        合规情况
-        好评率
-        近期差评
-    AI视觉模型评分 35%
-      商品图片分析
-        图片质量
-          清晰度和拍摄质量
-        商品成色
-          全新/9成新/8成新
-        真实性判断
-          实拍/PS/网图
-        图片完整性
-          数量是否充足
-    AI置信度分析 25%
-      证据链验证
-        官方凭证
-        实物证据
-        第三方证明
-      用户定制需求
-        身份鉴别
-        性别标签
-        职业属性
+graph TD
+    A[抓取商品和卖家信息] --> B[关键词与条件筛选]
+    B --> C[图片预筛与 AI 证据分析]
+    C --> D[推荐等级、置信度与理由]
+    D --> E[保存并展示结果]
+    E --> F[按任务配置发送通知]
 ```
-</details>
-
 
 ### 任务执行流程
 
@@ -226,39 +179,6 @@ graph TD
 
 </details>
 
-
-
-
-### 评分融合算法
-
-![评分融合算法](images/readme/幻灯片4.PNG)
-
-
-<details>
-<summary>评分融合算法</summary>
-
-```mermaid
-graph TD
-    A[商品数据] --> B[AI 分析引擎]
-    B --> C{recommendation_scorer.py}
-    
-    C --> D1[贝叶斯用户评分<br/>7个特征×权重]
-    C --> D2[视觉AI产品评分<br/>4个维度×权重]
-    C --> D3[AI分析置信度<br/>confidence_score]
-    
-    D1 --> E[加权融合算法<br/>40% + 35% + 25%]
-    D2 --> E
-    D3 --> E
-    
-    E --> F[风险标签惩罚]
-    F --> G[最终推荐度<br/>0-100分]
-    
-    G --> H1[前端商品卡]
-    G --> H2[通知推送]
-    G --> H3[JSONL 存储]
-```
-
-</details>
 
 
 
@@ -524,13 +444,7 @@ PostgreSQL 模式把调用方式、模型和速度选择按用户保存；多个
 
 **判断标准**：如果存在时间戳 → 输出完整；否则 → 被截断，需增加 Token 上限
 
-#### Prompt 管理
-- 使用默认即可，熟悉 Prompt 工程可自行新建编辑
-- 不推荐直接改动模板，建议复制后修改
-
-#### Bayes 配置
-- 详见 `prompts/guide/bayes_guide.md`
-- 可调整权重、先验参数等
+任务编辑可选用已有的 Prompt 模板，并可编辑生成的任务 AI 标准。
 
 #### 通用配置
 - 保持默认即可，可根据模型调整
@@ -568,7 +482,6 @@ PostgreSQL 模式把调用方式、模型和速度选择按用户保存；多个
    - 任务名称
    - 关键词（如"iPad"、"switch"）
    - 价格范围（如 100-500）
-   - 监控频率（Cron 表达式）
    - 高级筛选（验货宝、区域、发布时间等）
    - 核心需求（AI 个性化要求）
    - 绑定账号（可选）
@@ -591,47 +504,15 @@ PostgreSQL 模式把调用方式、模型和速度选择按用户保存；多个
 ### 7️⃣ 运行监控任务
 
 - **手动启动**：点击任务卡片的"启动"按钮
-- **定时执行**：等待定时任务自动触发
 
 ---
 
-### 8 样本打标
-
-- **手动打标**：在运行完成后的结果查看中，进入选择模式可以手动给结果样本打标，打标结果会计入贝叶斯样本模型中，在下一次计算中会使用样本权重计算加权
-- **样本管理**：在模型管理-Bayes管理-其他配置- 训练样本管理中可以管理已经打标和加权的样本，如果不熟悉请勿参数基础的12组样本，会直接影响最终打标结果
-
-<details>
-<summary>样本打标界面展示</summary>
-
-![样本打标](images/Example/1.0.0/样本打标.png)
-
-</details>
 
 
 ---
 
 
 
-
-## ⏰ Cron 表达式说明
-
-Cron 表达式用于配置任务执行频率，格式：
-
-```
-分 时 日 月 周
-```
-
-| 表达式 | 说明 |
-|--------|------|
-| `*/30 * * * *` | 每 30 分钟执行一次 |
-| `0 9 * * *` | 每天上午 9 点执行 |
-| `0 18 * * 1-5` | 周一至周五下午 6 点执行 |
-| `0 */2 * * *` | 每 2 小时执行一次 |
-| `0 0 * * *` | 每天凌晨 0 点执行 |
-
-**在线生成工具**：[crontab.guru](https://crontab.guru/)
-
----
 
 ## 💰 Token 消耗优化
 
@@ -723,11 +604,10 @@ Cron 表达式用于配置任务执行频率，格式：
 - **Python 3.10+**：主要开发语言
 - **FastAPI**：高性能 Web 框架，提供 RESTful API
 - **Playwright**：浏览器自动化工具，商品数据采集
-- **APScheduler**：任务调度器，定时任务管理
+- **APScheduler**：清洗报表定时发送
 - **Uvicorn**：ASGI 服务器，运行 FastAPI 应用
 - **OpenAI API**：AI 智能分析接口
 - **Pydantic**：数据验证和序列化
-- **NumPy**：贝叶斯模型计算
 
 </details>
 
@@ -751,11 +631,10 @@ Cron 表达式用于配置任务执行频率，格式：
 1. **服务启动入口** (`web_server.py`)：启动 FastAPI 服务与任务调度
 2. **任务执行入口** (`collector.py`)：加载任务配置，驱动监控流程
 3. **采集与解析** (`src/scraper.py`, `src/parsers.py`)：商品抓取、字段解析
-4. **AI 分析与推荐** (`src/ai_handler.py`, `src/bayes.py`, `src/recommendation_scorer.py`)：AI 判定与融合评分
+4. **AI 分析与推荐** (`src/ai_handler.py`)：AI 判定、证据分析与推荐等级
 5. **Web 服务核心** (`src/web/`)：
    - `main.py`：FastAPI 应用入口
    - `auth.py`：认证模块（Cookie Session）
-   - `scheduler.py`：定时任务调度器
    - `task_manager.py`：任务管理接口
    - `log_manager.py`：日志管理
    - `result_manager.py`：结果管理
@@ -763,7 +642,6 @@ Cron 表达式用于配置任务执行频率，格式：
    - `notification_manager.py`：通知管理
    - `ai_manager.py`：AI 管理接口
    - `account_manager.py`：账号管理接口
-   - `bayes_api.py`：贝叶斯配置接口
    - `models.py`：数据模型
 6. **通知模块** (`src/notifier/`)：处理各种通知渠道
 7. **配置模块** (`src/config.py`)：统一管理系统配置
@@ -808,23 +686,18 @@ ai-goofish-monitor-QB/
 │   ├── Example/              # 示例截图
 │   └── logo/                 # Logo 与 Banner
 │
-├── prompts/                  # AI Prompt 与 Bayes 配置
+├── prompts/                  # AI Prompt 配置
 │   ├── base_prompt.txt       # 基础 Prompt 模板
-│   ├── bayes/
-│   │   └── bayes_v1.json     # 贝叶斯模型配置
 │   └── guide/
-│       ├── bayes_guide.md    # 贝叶斯配置指南
 │       └── weight_framework_guide.md
 │
 ├── src/                      # 核心源代码
 │   ├── __init__.py
 │   ├── ai_handler.py         # AI 分析模块
-│   ├── bayes.py              # 贝叶斯模型
 │   ├── config.py             # 配置模块（统一配置管理）
 │   ├── file_operator.py       # 文件操作模块
 │   ├── parsers.py            # 解析器模块
 │   ├── prompt_utils.py       # Prompt 工具
-│   ├── recommendation_scorer.py # 推荐度评分融合
 │   ├── scraper.py            # 数据采集核心
 │   ├── task.py               # 任务管理
 │   ├── utils.py              # 工具函数
@@ -839,7 +712,6 @@ ai-goofish-monitor-QB/
 │   └── web/                  # Web 服务核心（重构后）
 │       ├── main.py           # FastAPI 应用入口
 │       ├── auth.py           # 认证模块（Cookie Session）
-│       ├── scheduler.py      # 定时任务调度器
 │       ├── task_manager.py   # 任务管理接口
 │       ├── log_manager.py    # 日志管理
 │       ├── result_manager.py # 结果管理
@@ -847,23 +719,18 @@ ai-goofish-monitor-QB/
 │       ├── notification_manager.py # 通知管理
 │       ├── ai_manager.py     # AI 管理接口
 │       ├── account_manager.py # 账号管理接口
-│       ├── bayes_api.py      # 贝叶斯配置接口
 │       └── models.py         # 数据模型
 │
 ├── static/                   # 静态文件
 │   ├── css/                  # 样式文件
 │   │   ├── style.css
-│   │   └── bayes_visual.css
 │   ├── js/                   # JavaScript 文件
 │   │   ├── main.js           # 主入口
-│   │   ├── bayes_init.js
-│   │   ├── score_modal.js
 │   │   └── modules/          # 前端模块拆分
 │   │       ├── api.js
 │   │       ├── app_interactions.js
 │   │       ├── app_state.js
 │   │       ├── accounts_view.js
-│   │       ├── bayes_visual_manager.js
 │   │       ├── logs_view.js
 │   │       ├── navigation.js
 │   │       ├── notifications_view.js
@@ -929,9 +796,6 @@ src/storage/
 | `sessions` | 登录会话 | `user_id` |
 | `tasks` | 监控任务 | `owner_id` |
 | `monitoring_results` | 商品卡 | `owner_id` |
-| `bayes_profiles` | 贝叶斯配置 | `owner_id` (NULL=系统) |
-| `bayes_samples` | 贝叶斯样本 | `owner_id` (NULL=系统) |
-| `user_feedbacks` | 用户反馈 | `user_id` |
 | `ai_criteria` | AI标准 | `owner_id` (NULL=系统) |
 | `user_api_configs` | API配置 | `user_id` (加密) |
 | `user_notification_configs` | 通知配置 | `user_id` (加密) |
@@ -1099,7 +963,6 @@ python-multipart
 - [Docker Hub](https://hub.docker.com/r/banbanzhige/ai-goofish-monitor-qb)
 - [Windows x64 便携版预览指南](docs/PORTABLE_RELEASE_GUIDE.md)
 - [Chrome 扩展](https://chromewebstore.google.com/detail/xianyu-login-state-extrac/eidlpfjiodpigmfcahkmlenhppfklcoa)
-- [Cron 表达式生成器](https://crontab.guru/)
 
 ---
 

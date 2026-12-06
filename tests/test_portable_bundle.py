@@ -331,7 +331,7 @@ class PortableBundleTests(unittest.TestCase):
             self.assertIn(path, paths)
         self.assertIn("License", paths)
         self.assertIn("defaults/prompts/base_prompt.txt", paths)
-        self.assertIn("defaults/prompts/bayes/bayes_v1.json", paths)
+        self.assertFalse(any("bayes" in path.lower() for path in paths))
         self.assertFalse(any(path.startswith(("state/","logs/","jsonl/","static/avatars/","images/Example/")) for path in paths))
         self.assertFalse(any(Path(path).name in {".env","config.json"} for path in paths))
         self.assertNotIn("prompts/base_prompt.txt", paths)
@@ -358,6 +358,27 @@ class PortableBundleTests(unittest.TestCase):
                  patch.object(builder, "_git_head_blob", return_value=b"default"):
                 with self.assertRaisesRegex(builder.BundleError, "untracked program asset"):
                     builder._source_files(root)
+
+    def test_source_plan_contains_prompt_seed_without_retired_model_assets(self):
+        parent = ROOT / ".tmp/tests/remove-bayes-20261115"
+        parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="bundle-plan-", dir=parent) as temporary:
+            root = Path(temporary)
+            for relative in (*builder._SOURCE_ENTRYPOINTS, "src/module.py", "static/app.js", "templates/index.html",
+                             "images/login-bg.png", "images/logo/favicon 32x32.png", "images/logo/logo 128x128.png",
+                             "images/logo/logo 2048x2048.png", "images/logo/banner.png", *builder._GUIDES):
+                target = root / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(b"fixture")
+            completed = type("Completed", (), {"stdout": b"src/module.py\0static/app.js\0templates/index.html\0"})()
+            with patch.object(builder.subprocess, "run", return_value=completed), \
+                 patch.object(builder, "_git_head_blob", return_value=b"default prompt"):
+                planned = builder._source_files(root)
+            paths = {item.destination for item in planned}
+            self.assertFalse(any("bayes" in path.lower() for path in paths))
+            manifest = next(item for item in planned if item.destination == "defaults/seed_manifest.json")
+            entries = json.loads(manifest.content)["files"]
+            self.assertEqual([(entry["path"], entry["kind"]) for entry in entries], [("prompts/base_prompt.txt", "prompt")])
 
     def test_copy_verifies_hash_against_planned_content(self):
         parent = ROOT / ".tmp/tests/portable-bundle"

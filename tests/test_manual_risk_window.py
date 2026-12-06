@@ -8,7 +8,7 @@ import unittest
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Optional, Union
+from typing import Dict, Optional, Union
 from unittest.mock import AsyncMock, Mock
 from urllib.parse import urlparse
 
@@ -181,24 +181,22 @@ class ManualRiskWindowTests(unittest.IsolatedAsyncioTestCase):
                 fatal_exceptions=(self.helpers["MonitorWindowError"],),
             )
 
-    async def test_scheduled_trigger_skips_task_waiting_for_verification(self):
-        source = Path(__file__).resolve().parents[1] / "src" / "web" / "scheduler.py"
+    async def test_manual_start_skips_task_waiting_for_verification(self):
+        source = Path(__file__).resolve().parents[1] / "src" / "web" / "task_manager.py"
         node = next(node for node in ast.parse(source.read_text(encoding="utf-8")).body
-                    if isinstance(node, ast.AsyncFunctionDef) and node.name == "run_single_task")
+                    if isinstance(node, ast.AsyncFunctionDef) and node.name == "start_task_process")
         logger = Mock()
+        update_status = AsyncMock()
         namespace = {
-            "Union": Union, "Optional": Optional, "asyncio": asyncio,
-            "_portable_runtime_paths": None, "_make_process_key": lambda task_id, name, owner: "running",
-            "logger": logger,
+            "Dict": Dict, "Union": Union, "Optional": Optional, "asyncio": asyncio,
+            "_make_process_key": lambda task_id, name, owner: "running",
+            "logger": logger, "update_task_running_status": update_status,
             "serialize_start": lambda callback: callback,
         }
         exec(compile(ast.Module(body=[node], type_ignores=[]), str(source), "exec"), namespace)
-        update_status = AsyncMock()
-        await namespace["run_single_task"](
-            1, "任务", {"running": SimpleNamespace(returncode=None)}, update_status,
-        )
+        await namespace["start_task_process"](1, "任务", {"running": SimpleNamespace(returncode=None)})
         update_status.assert_not_awaited()
-        self.assertEqual(logger.info.call_args.kwargs["extra"]["event"], "scheduled_task_skipped_running")
+        self.assertEqual(logger.info.call_args.kwargs["extra"]["event"], "task_already_running")
 
     @unittest.skipUnless(os.name == "nt", "仅 Windows 有界面浏览器验收")
     async def test_local_chromium_keeps_original_page_until_close(self):

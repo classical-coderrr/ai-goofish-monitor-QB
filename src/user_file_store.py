@@ -1,6 +1,6 @@
 """用户文件作用域工具。
 
-统一管理 prompts/criteria/requirement/bayes 的“虚拟路径 -> 实际路径”映射：
+统一管理 prompts/criteria/requirement 的“虚拟路径 -> 实际路径”映射：
 - 单用户模式：继续使用仓库根目录下的原有共享目录
 - 多用户模式：优先读取 state/user_files/{owner_id}/...，不存在时回退共享目录
 """
@@ -35,11 +35,6 @@ _KIND_CONFIG: Dict[str, Dict[str, object]] = {
         "user_subdir": "requirement",
         "ext": ".txt",
     },
-    "bayes": {
-        "shared_dir": Path("prompts") / "bayes",
-        "user_subdir": "bayes",
-        "ext": ".json",
-    },
 }
 
 
@@ -59,8 +54,6 @@ def _shared_dir(kind: str) -> Path:
     paths = get_portable_runtime_paths()
     if paths is None:
         return Path(str(config["shared_dir"]))
-    if kind == "bayes":
-        return paths.data_path("assets", "prompts", "bayes")
     return paths.data_path("assets", str(config["user_subdir"]))
 
 
@@ -75,8 +68,6 @@ def _default_dir(kind: str) -> Optional[Path]:
     paths = get_portable_runtime_paths()
     if paths is None:
         return None
-    if kind == "bayes":
-        return paths.program_path("defaults", "prompts", "bayes")
     config = _KIND_CONFIG[kind]
     return paths.program_path("defaults", str(config["user_subdir"]))
 
@@ -248,9 +239,6 @@ def resolve_virtual_task_file(raw_path: str, owner_id: Optional[str], for_write:
     if os.path.isabs(normalized) or Path(normalized).drive:
         return Path(normalized)
 
-    if normalized.startswith("prompts/bayes/"):
-        filename = normalized.split("/", 2)[-1]
-        return resolve_scoped_path("bayes", filename, owner_id=owner_id, for_write=for_write)
     if normalized.startswith("prompts/"):
         filename = normalized.split("/", 1)[-1]
         return resolve_scoped_path("prompts", filename, owner_id=owner_id, for_write=for_write)

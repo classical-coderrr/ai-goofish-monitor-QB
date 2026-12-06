@@ -29,7 +29,7 @@ def isolated_task_manager():
     source = ROOT / "src/web/task_manager.py"
     tree = ast.parse(source.read_text(encoding="utf-8"))
     names = {"update_task_api", "duplicate_task", "_normalize_task_dict", "_normalize_update_data",
-             "_make_unique_task_name", "_sanitize_task_name", "_normalize_bayes_profile_value",
+             "_make_unique_task_name", "_sanitize_task_name",
              "_normalize_price_sort_order_value"}
     nodes = [node for node in tree.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name in names]
     assert {node.name for node in nodes} == names
@@ -40,7 +40,7 @@ def isolated_task_manager():
                            Task=Task, TaskUpdate=TaskUpdate, BackgroundTasks=BackgroundTasks,
                            Request=Request, JSONResponse=JSONResponse, HTTPException=HTTPException,
                            KeywordExclusionTaskSettings=KeywordExclusionTaskSettings,
-                           _get_owner_id=Mock(), get_storage=Mock(), _refresh_local_scheduler=AsyncMock(),
+                           _get_owner_id=Mock(), get_storage=Mock(),
                            _maybe_copy_criteria_file=AsyncMock(), build_virtual_prompt_path=lambda value: value)
     bool_fields = next(node.value for node in tree.body if isinstance(node, ast.Assign)
                        and any(isinstance(target, ast.Name) and target.id == "BOOL_FIELDS" for target in node.targets))
@@ -128,8 +128,7 @@ def test_update_api_merges_and_preserves_settings(changes, expected_enabled, exp
     storage.get_tasks.return_value = [task_payload(exclude_keywords_enabled=True, exclude_keywords=["维修"])]
     storage.save_task.side_effect = lambda data, owner_id: data
     with patch.object(task_manager, "_get_owner_id", return_value="owner-a"), \
-            patch.object(task_manager, "get_storage", return_value=storage), \
-            patch.object(task_manager, "_refresh_local_scheduler", new=AsyncMock()):
+            patch.object(task_manager, "get_storage", return_value=storage):
         response = asyncio.run(task_manager.update_task_api(0, TaskUpdate(**changes), Mock(), Mock()))
     assert response["task"]["exclude_keywords_enabled"] is expected_enabled
     assert response["task"]["exclude_keywords"] == expected_words
@@ -141,8 +140,7 @@ def test_update_api_can_enable_existing_words_and_rejects_empty_merged_state():
     storage.get_tasks.return_value = [task_payload(exclude_keywords=["维修"])]
     storage.save_task.side_effect = lambda data, owner_id: data
     with patch.object(task_manager, "_get_owner_id", return_value="owner-a"), \
-            patch.object(task_manager, "get_storage", return_value=storage), \
-            patch.object(task_manager, "_refresh_local_scheduler", new=AsyncMock()):
+            patch.object(task_manager, "get_storage", return_value=storage):
         result = asyncio.run(task_manager.update_task_api(
             0, TaskUpdate(exclude_keywords_enabled=True), Mock(), Mock()))
         assert result["task"]["exclude_keywords"] == ["维修"]
@@ -160,8 +158,7 @@ def test_duplicate_api_preserves_exclusion_settings():
     storage.save_task.side_effect = lambda data, owner_id: data
     with patch.object(task_manager, "_get_owner_id", return_value="owner-a"), \
             patch.object(task_manager, "get_storage", return_value=storage), \
-            patch.object(task_manager, "_maybe_copy_criteria_file", new=AsyncMock(return_value="criteria/copy.txt")), \
-            patch.object(task_manager, "_refresh_local_scheduler", new=AsyncMock()):
+            patch.object(task_manager, "_maybe_copy_criteria_file", new=AsyncMock(return_value="criteria/copy.txt")):
         result = asyncio.run(task_manager.duplicate_task(0, Mock()))
     assert result["task"]["task_name"] != "离线验收"
     assert result["task"]["exclude_keywords_enabled"] is True
@@ -265,7 +262,7 @@ def test_normal_path_excludes_before_analysis_save_dedup_and_notification(enable
               and any(isinstance(arg, ast.Name) and arg.id == "item_data" for arg in node.test.operand.args)]
     guards.sort(key=lambda node: node.lineno)
     assert [node.test.operand.func.id for node in guards] == ["_passes_product_keyword_rule", "_passes_keyword_exclusion"]
-    for name in ("fetch_user_profile", "build_bayes_precalc", "get_ai_analysis", "save_to_jsonl", "send_all_notifications"):
+    for name in ("fetch_user_profile", "get_ai_analysis", "save_to_jsonl", "send_all_notifications"):
         assert any(isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
                    and node.func.id == name and node.lineno > guards[-1].lineno for node in ast.walk(tree))
     function = ast.parse("async def run():\n    for item_data, item_do in pairs:\n        pass\n        if ai_enabled:\n            await analyze(item_data)\n        await save(item_data)\n        await dedup(item_data)\n        await notify(item_data)\n").body[0]

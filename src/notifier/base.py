@@ -95,56 +95,21 @@ class BaseNotifier(ABC):
         ai_analysis = product_info["ai_analysis"]
         ai_reason = ai_analysis.get("reason", "") if ai_analysis else ""
 
-        # 新版推荐度系统 - 优先使用 recommendation_score_v2
-        rec_v2 = ai_analysis.get("recommendation_score_v2") if ai_analysis else None
-
-        if rec_v2 and isinstance(rec_v2, dict) and isinstance(rec_v2.get("recommendation_score"), (int, float)):
-            final_score = rec_v2.get("recommendation_score", 0)
-            fusion = rec_v2.get("fusion", {})
-            bayes = fusion.get("bayesian_score", 0)
-            visual = fusion.get("visual_score", 0)
-            ai_conf = fusion.get("ai_score", 0)
-
-            # 评分徽章
-            if final_score >= 80:
-                badge = "⭐⭐⭐"
-            elif final_score >= 60:
-                badge = "⭐⭐"
-            else:
-                badge = "⭐"
-
-            # 推荐等级
-            level_map = {
-                "STRONG_BUY": "强烈推荐",
-                "CAUTIOUS_BUY": "谨慎推荐",
-                "CONDITIONAL_BUY": "有条件推荐",
-                "NOT_RECOMMENDED": "不推荐",
-            }
-            level = ai_analysis.get("recommendation_level") if ai_analysis else None
-            level_text = level_map.get(level, level) if isinstance(level, str) else ""
-
-            extra_lines = ""
-            if level_text:
-                extra_lines += f"\n推荐等级: {level_text}"
-            extra_lines += f"\n综合推荐度: {final_score:.1f}分{badge}"
-            extra_lines += f"\n  └ 贝叶斯{bayes:.0f} | 视觉{visual:.0f} | AI{ai_conf:.0f}"
-        else:
-            # 降级到旧版置信度显示
-            level_map = {
-                "STRONG_BUY": "强烈推荐",
-                "CAUTIOUS_BUY": "谨慎推荐",
-                "CONDITIONAL_BUY": "有条件推荐",
-                "NOT_RECOMMENDED": "不推荐",
-            }
-            level = ai_analysis.get("recommendation_level") if ai_analysis else None
-            level_text = level_map.get(level, level) if isinstance(level, str) else ""
-            score = ai_analysis.get("confidence_score") if ai_analysis else None
-            score_text = f"{float(score):.2f}" if isinstance(score, (int, float)) else ""
-            extra_lines = ""
-            if level_text:
-                extra_lines += f"\n推荐等级: {level_text}"
-            if score_text:
-                extra_lines += f"\n置信度: {score_text}"
+        level_map = {
+            "STRONG_BUY": "强烈推荐",
+            "CAUTIOUS_BUY": "谨慎推荐",
+            "CONDITIONAL_BUY": "有条件推荐",
+            "NOT_RECOMMENDED": "不推荐",
+        }
+        level = ai_analysis.get("recommendation_level") if ai_analysis else None
+        level_text = level_map.get(level, level) if isinstance(level, str) else ""
+        score = ai_analysis.get("confidence_score") if ai_analysis else None
+        score_text = f"{float(score):.2f}" if isinstance(score, (int, float)) else ""
+        extra_lines = ""
+        if level_text:
+            extra_lines += f"\n推荐等级: {level_text}"
+        if score_text:
+            extra_lines += f"\n置信度: {score_text}"
 
         # 构建消息内容
         if config["PCURL_TO_MOBILE"]:

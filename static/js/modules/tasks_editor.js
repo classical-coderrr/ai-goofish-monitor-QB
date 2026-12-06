@@ -462,17 +462,13 @@ function setupTaskInlineEditEvents() {
         } else if (field === 'max_pages') {
             const pages = parseInt(newValue) || 3;
             updateData = { max_pages: Math.max(1, pages) };
-        } else if (field === 'cron') {
-            updateData = { cron: newValue || null };
         }
 
         try {
             const result = await updateTask(taskId, updateData);
             if (result) {
 
-                if (field === 'cron') {
-                    display.textContent = newValue || '未设置';
-                } else if (field === 'max_pages') {
+                if (field === 'max_pages') {
                     display.textContent = updateData.max_pages;
                     input.value = updateData.max_pages;
                 } else {
@@ -602,23 +598,6 @@ function setupTaskInlineEditEvents() {
                 price_sort_order: priceSortOrder,
                 region: regionValue || null,
             });
-            try {
-                const scheduledContainer = document.getElementById('scheduled-table-container');
-                if (scheduledContainer && scheduledContainer.closest('.content-section.active')) {
-                    const jobs = await fetchScheduledJobs();
-                    if (jobs) {
-                        const refreshScheduled = async () => {
-                            const updatedJobs = await fetchScheduledJobs();
-                            if (updatedJobs) {
-                                renderScheduledInto(scheduledContainer, updatedJobs, refreshScheduled);
-                            }
-                        };
-                        renderScheduledInto(scheduledContainer, jobs, refreshScheduled);
-                    }
-                }
-            } catch (err) {
-                console.warn('Scheduled jobs reload skipped:', err);
-            }
             if (result) {
                 taskData.personal_only = personalOnly;
                 taskData.free_shipping = freeShipping;

@@ -96,12 +96,12 @@ def test_unsupported_speed_is_rejected_before_launch():
         CodexProvider(service_tier="ultrafast")
 
 
-@pytest.mark.parametrize("module_name", ["src.web.task_manager", "src.web.scheduler"])
-def test_worker_receives_only_owners_model_and_speed(module_name):
+def test_worker_receives_only_owners_model_and_speed():
     import ast
     from typing import Dict, Optional
 
-    source = Path(*module_name.split(".")).with_suffix(".py").read_text(encoding="utf-8")
+    path = Path("src/web/task_manager.py")
+    source = path.read_text(encoding="utf-8")
     function = next(node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef)
                     and node.name == "_apply_owner_ai_env_overrides")
     namespace = {"Dict": Dict, "Optional": Optional, "is_multi_user_mode": lambda: True,
@@ -111,7 +111,7 @@ def test_worker_receives_only_owners_model_and_speed(module_name):
             "AI_PROVIDER": "codex", "CODEX_MODEL_NAME": "gpt-6-luna", "CODEX_SERVICE_TIER": "default",
         }},
     )}
-    exec(compile(ast.Module(body=[function], type_ignores=[]), module_name, "exec"), namespace)
+    exec(compile(ast.Module(body=[function], type_ignores=[]), str(path), "exec"), namespace)
     child_env = {"CODEX_MODEL_NAME": "global-model", "CODEX_SERVICE_TIER": "fast"}
     namespace["_apply_owner_ai_env_overrides"](child_env, "owner-1")
     assert child_env["GOOFISH_CODEX_MODEL_NAME"] == "gpt-6-luna"

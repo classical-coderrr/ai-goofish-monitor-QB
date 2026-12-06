@@ -53,13 +53,11 @@ DEFAULT_PAGE_PERMISSIONS = {
     "tasks": ["viewer", "operator", "admin", "super_admin"],
     "prompt-workflow": ["viewer", "operator", "admin", "super_admin"],
     "accounts": ["operator", "admin", "super_admin"],
-    "scheduled": ["operator", "admin", "super_admin"],
     "results": ["viewer", "operator", "admin", "super_admin"],
     "article-recognition": ["viewer", "operator", "admin", "super_admin"],
     "manual-processing": ["viewer", "operator", "admin", "super_admin"],
     "logs": ["viewer", "operator", "admin", "super_admin"],
     "notifications": ["operator", "admin", "super_admin"],
-    "model-management": ["admin", "super_admin"],
     "settings": ["admin", "super_admin"],
     "user-data": ["viewer", "operator", "admin", "super_admin"]  # 我的资料Tab所有人可见
 }
@@ -70,7 +68,7 @@ PERMISSION_CATEGORIES = {
     "results": {"name": "结果", "desc": "结果查看、筛选、导出、删除"},
     "accounts": {"name": "账号", "desc": "平台账号与Cookie管理"},
     "notify": {"name": "通知", "desc": "通知渠道配置与测试"},
-    "ai": {"name": "AI", "desc": "模型、Prompt、Bayes配置与反馈"},
+    "ai": {"name": "AI", "desc": "AI 连接配置"},
     "admin": {"name": "管理", "desc": "用户管理、权限管理、系统设置"},
 }
 
@@ -78,7 +76,6 @@ PERMISSION_CATEGORIES = {
 PAGE_CATEGORY_MAP = {
     "tasks": "tasks",
     "prompt-workflow": "tasks",
-    "scheduled": "tasks",
     "results": "results",
     "article-recognition": "results",
     "manual-processing": "results",
@@ -86,7 +83,6 @@ PAGE_CATEGORY_MAP = {
     "logs": "results",
     "accounts": "accounts",
     "notifications": "notify",
-    "model-management": "ai",
     "settings": "admin",
     "user-data": None,
 }

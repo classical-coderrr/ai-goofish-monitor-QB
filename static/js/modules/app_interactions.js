@@ -87,141 +87,6 @@ function initAppInteractions(mainContent) {
     appInteractionsInitialized = true;
     if (!mainContent) return;
 
-    const readCardFeedbackContext = (card) => {
-        if (!card) return null;
-        const resultId = String(card.dataset.itemId || '').trim();
-        if (!resultId) {
-            return null;
-        }
-
-        let productData = {};
-        try {
-            productData = card.dataset.feedbackPayload ? JSON.parse(card.dataset.feedbackPayload) : {};
-        } catch (error) {
-            productData = {};
-        }
-
-        const profileVersion = String(
-            card.dataset.feedbackProfile
-            || productData?.profile_version
-            || productData?.bayes_profile
-            || productData?.ml_precalc?.bayes?.profile
-            || productData?.ml_precalc?.bayes?.version
-            || 'bayes_v1'
-        ).trim();
-
-        return {
-            result_id: resultId,
-            product_data: productData,
-            keyword: String(card.dataset.feedbackKeyword || '').trim() || null,
-            profile_version: profileVersion || 'bayes_v1',
-        };
-    };
-
-    const updateCardFeedbackVisualState = (card, feedbackType) => {
-        if (!card) return;
-        const trustedBtn = card.querySelector('.overlay-trusted-btn');
-        const untrustedBtn = card.querySelector('.overlay-untrusted-btn');
-        const isTrusted = feedbackType === 'trusted';
-        card.dataset.feedbackStatus = feedbackType;
-
-        if (trustedBtn) {
-            trustedBtn.classList.toggle('is-active', isTrusted);
-            const tIcon = trustedBtn.querySelector('.fb-icon');
-            const tText = trustedBtn.querySelector('.fb-text');
-            if (tIcon) tIcon.textContent = isTrusted ? '✅' : '👍';
-            if (tText) tText.textContent = isTrusted ? '已可信' : '可信';
-        }
-        if (untrustedBtn) {
-            untrustedBtn.classList.toggle('is-active', !isTrusted);
-            const uIcon = untrustedBtn.querySelector('.fb-icon');
-            const uText = untrustedBtn.querySelector('.fb-text');
-            if (uIcon) uIcon.textContent = !isTrusted ? '⛔' : '👎';
-            if (uText) uText.textContent = !isTrusted ? '已不可信' : '不可信';
-        }
-    };
-
-    const resetCardFeedbackVisualState = (card) => {
-        if (!card) return;
-        card.dataset.feedbackStatus = '';
-        const trustedBtn = card.querySelector('.overlay-trusted-btn');
-        const untrustedBtn = card.querySelector('.overlay-untrusted-btn');
-        if (trustedBtn) {
-            trustedBtn.classList.remove('is-active');
-            const tIcon = trustedBtn.querySelector('.fb-icon');
-            const tText = trustedBtn.querySelector('.fb-text');
-            if (tIcon) tIcon.textContent = '👍';
-            if (tText) tText.textContent = '可信';
-        }
-        if (untrustedBtn) {
-            untrustedBtn.classList.remove('is-active');
-            const uIcon = untrustedBtn.querySelector('.fb-icon');
-            const uText = untrustedBtn.querySelector('.fb-text');
-            if (uIcon) uIcon.textContent = '👎';
-            if (uText) uText.textContent = '不可信';
-        }
-    };
-
-    const normalizeBayesProfileName = (value) => {
-        const text = String(value || '').trim();
-        if (!text) return '';
-        return text.endsWith('.json') ? text.slice(0, -5) : text;
-    };
-
-    const buildBayesProfileList = (rawProfiles, includeDisabled = true) => {
-        const result = [];
-        const seen = new Set();
-        const append = (name) => {
-            const normalized = normalizeBayesProfileName(name);
-            if (!normalized || seen.has(normalized)) return;
-            seen.add(normalized);
-            result.push(normalized);
-        };
-
-        append('bayes_v1');
-        if (Array.isArray(rawProfiles)) {
-            rawProfiles.forEach(item => {
-                const normalized = normalizeBayesProfileName(item);
-                if (!normalized || normalized === 'disabled') return;
-                append(normalized);
-            });
-        }
-        if (includeDisabled) {
-            append('disabled');
-        }
-        return result;
-    };
-
-    const renderBayesProfileOptions = (selector, profiles, preferredProfile = '') => {
-        if (!selector) return '';
-        const options = Array.isArray(profiles) ? profiles : [];
-        selector.innerHTML = '';
-        if (options.length === 0) {
-            selector.innerHTML = '<option value="">没有找到Bayes文件</option>';
-            return '';
-        }
-
-        options.forEach(profile => {
-            const option = document.createElement('option');
-            option.value = profile;
-            if (profile === 'disabled') {
-                option.textContent = '不启用（仅AI证据链）';
-            } else if (profile === 'bayes_v1') {
-                option.textContent = 'bayes_v1（默认）';
-            } else {
-                option.textContent = profile;
-            }
-            selector.appendChild(option);
-        });
-
-        const preferred = normalizeBayesProfileName(preferredProfile || selector.dataset.preferred || '');
-        const selected = options.includes(preferred)
-            ? preferred
-            : (options.includes('bayes_v1') ? 'bayes_v1' : options[0]);
-        selector.value = selected;
-        selector.dataset.preferred = selected;
-        return selected;
-    };
 
     // --- 动态内容事件委托 ---
     mainContent.addEventListener('click', async (event) => {
@@ -257,58 +122,6 @@ function initAppInteractions(mainContent) {
             return;
         }
 
-        if (button.matches('.overlay-trusted-btn, .overlay-untrusted-btn')) {
-            const card = button.closest('.result-card');
-            const feedbackType = button.dataset.feedbackType === 'untrusted' ? 'untrusted' : 'trusted';
-            const feedbackContext = readCardFeedbackContext(card);
-            if (!feedbackContext) {
-                Notification.warning('未识别到商品ID，无法提交反馈');
-                return;
-            }
-
-            const trustedBtn = card.querySelector('.overlay-trusted-btn');
-            const untrustedBtn = card.querySelector('.overlay-untrusted-btn');
-            if (trustedBtn) trustedBtn.disabled = true;
-            if (untrustedBtn) untrustedBtn.disabled = true;
-
-            // 如果点击的是已激活状态的按钮 → 取消反馈
-            const currentStatus = (card.dataset.feedbackStatus || '').trim();
-            if (currentStatus === feedbackType) {
-                const cancelResult = await cancelBayesFeedback(feedbackContext.result_id);
-                if (trustedBtn) trustedBtn.disabled = false;
-                if (untrustedBtn) untrustedBtn.disabled = false;
-                if (cancelResult) {
-                    resetCardFeedbackVisualState(card);
-                    Notification.toast('已取消反馈', 'info');
-                }
-                return;
-            }
-
-            const result = await submitBayesFeedback({
-                result_id: feedbackContext.result_id,
-                feedback_type: feedbackType,
-                product_data: feedbackContext.product_data,
-                keyword: feedbackContext.keyword,
-                profile_version: feedbackContext.profile_version,
-            });
-
-            if (trustedBtn) trustedBtn.disabled = false;
-            if (untrustedBtn) untrustedBtn.disabled = false;
-
-            if (!result) {
-                return;
-            }
-
-            updateCardFeedbackVisualState(card, feedbackType);
-            if (feedbackType === 'untrusted') {
-                await fetchAndRenderResults({ force: true });
-            }
-            Notification.toast(
-                feedbackType === 'trusted' ? '已标记为可信样本' : '已标记为不可信样本，已从结果查看移除',
-                'success'
-            );
-            return;
-        }
 
 
         const taskContainer = button.closest('tr, .task-card');
@@ -526,16 +339,10 @@ function initAppInteractions(mainContent) {
             }
         };
 
-        const saveAddTaskBayesDefault = () => {
-            const selector = document.getElementById('bayes-profile');
-            if (!selector || !selector.value) return;
-            selector.dataset.preferred = normalizeBayesProfileName(selector.value);
-        };
 
         modal.addEventListener('transitionend', () => {
             if (modal.style.display === 'flex' && modal.classList.contains('visible')) {
                 loadReferenceFiles().then(updateReferenceDefault);
-                loadAddTaskBayesProfiles();
                 loadAccountSelector(); // 加载账号选择器
             }
         });
@@ -611,19 +418,6 @@ function initAppInteractions(mainContent) {
             }
         }
 
-        async function loadAddTaskBayesProfiles(preferredProfile = '') {
-            const selector = document.getElementById('bayes-profile');
-            if (!selector) return;
-            try {
-                const rawProfiles = await fetchBayesProfiles();
-                const profiles = buildBayesProfileList(rawProfiles, true);
-                renderBayesProfileOptions(selector, profiles, preferredProfile);
-            } catch (error) {
-                console.error('无法加载Bayes文件列表:', error);
-                renderBayesProfileOptions(selector, buildBayesProfileList([], true), preferredProfile || 'bayes_v1');
-            }
-        }
-
         const referenceSelector = document.getElementById('reference-file-selector');
         if (referenceSelector && !referenceSelector.dataset.bound) {
             referenceSelector.dataset.bound = '1';
@@ -631,12 +425,6 @@ function initAppInteractions(mainContent) {
             referenceSelector.addEventListener('blur', saveReferenceDefault);
         }
 
-        const addTaskBayesSelector = document.getElementById('bayes-profile');
-        if (addTaskBayesSelector && !addTaskBayesSelector.dataset.bound) {
-            addTaskBayesSelector.dataset.bound = '1';
-            addTaskBayesSelector.addEventListener('change', saveAddTaskBayesDefault);
-            addTaskBayesSelector.addEventListener('blur', saveAddTaskBayesDefault);
-        }
 
 
         async function loadAccountSelector() {
@@ -728,11 +516,9 @@ function initAppInteractions(mainContent) {
                 new_publish_option: formData.get('new_publish_option') || null,
                 region: regionValue || null,
                 max_pages: parseInt(formData.get('max_pages'), 10) || 3,
-                cron: formData.get('cron') || null,
                 reference_file: referenceSelector.value,
                 bound_account: boundAccountSelector ? boundAccountSelector.value : null,
                 auto_switch_on_risk: autoSwitchCheckbox ? autoSwitchCheckbox.checked : false,
-                bayes_profile: document.getElementById('bayes-profile')?.value || 'bayes_v1',
             };
 
 
@@ -784,7 +570,6 @@ function initAppInteractions(mainContent) {
         const filenameInput = document.getElementById('ai-criteria-filename');
         const sourceInput = document.getElementById('ai-criteria-source');
         const editorTextarea = document.getElementById('ai-criteria-editor');
-        const bayesSelector = document.getElementById('ai-criteria-bayes-profile');
 
         const closeModal = () => {
             aiCriteriaModal.classList.remove('visible');
@@ -891,17 +676,6 @@ function initAppInteractions(mainContent) {
             return baseName;
         };
 
-        const loadBayesProfiles = async (preferredProfile = '') => {
-            if (!bayesSelector) return;
-            try {
-                const rawProfiles = await fetchBayesProfiles();
-                const profiles = buildBayesProfileList(rawProfiles, true);
-                renderBayesProfileOptions(bayesSelector, profiles, preferredProfile);
-            } catch (error) {
-                console.error('无法加载Bayes文件列表:', error);
-                renderBayesProfileOptions(bayesSelector, buildBayesProfileList([], true), preferredProfile || 'bayes_v1');
-            }
-        };
 
         previewBtn.addEventListener('click', async (e) => {
             e.preventDefault();
@@ -989,16 +763,10 @@ function initAppInteractions(mainContent) {
                 return;
             }
             try {
-                const isCriteriaFile = criteriaFile.startsWith('criteria/');
-                const isRequirementFile = criteriaFile.startsWith('requirement/');
-                const cleanFileName = criteriaFile.replace('criteria/', '').replace('prompts/', '').replace('requirement/', '');
-                let data;
-                if (isCriteriaFile || isRequirementFile) {
-                    const response = await fetch(`/api/criteria/${encodeURIComponent(cleanFileName)}`);
-                    data = await response.json();
-                } else {
-                    data = await fetchPromptContent(cleanFileName);
-                }
+                const filename = criteriaFile.slice('criteria/'.length);
+                const response = await fetch(`/api/criteria/${encodeURIComponent(filename)}`);
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const data = await response.json();
                 editorTextarea.value = data?.content || '(暂无内容)';
             } catch (error) {
                 console.error('Failed to load file:', error);
@@ -1024,7 +792,6 @@ function initAppInteractions(mainContent) {
             previewContainer.style.display = 'none';
 
             await loadReferenceFiles(preferReference);
-            await loadBayesProfiles(task?.bayes_profile || '');
             updateGenerateButtonState(task || null);
             updateEditDisabledState(task || null);
             setActiveTab(mode === 'edit' ? 'edit' : 'generate');
@@ -1076,9 +843,6 @@ function initAppInteractions(mainContent) {
                 description: formData.get('description'),
                 reference_file: referenceSelector.value
             };
-            if (bayesSelector && bayesSelector.value) {
-                updateData.bayes_profile = bayesSelector.value;
-            }
 
             try {
                 const result = await updateTask(modalTaskId, updateData);
@@ -1111,24 +875,14 @@ function initAppInteractions(mainContent) {
             const fullFileName = aiCriteriaModal.dataset.criteriaFile;
             const content = editorTextarea.value;
 
-            if (!fullFileName || fullFileName === 'N/A' || !content) {
+            if (!fullFileName?.startsWith('criteria/') || !content) {
                 Notification.warning('请确保文件名和内容都已填写。');
                 return;
             }
 
             try {
-                let apiPath;
-                if (fullFileName.includes('requirement/')) {
-                    apiPath = `/api/criteria/${encodeURIComponent(fullFileName.replace('requirement/', ''))}`;
-                } else if (fullFileName.includes('criteria/')) {
-                    apiPath = `/api/criteria/${encodeURIComponent(fullFileName.replace('criteria/', ''))}`;
-                } else if (fullFileName.includes('prompts/')) {
-                    apiPath = `/api/prompts/${encodeURIComponent(fullFileName.replace('prompts/', ''))}`;
-                } else {
-                    apiPath = `/api/criteria/${encodeURIComponent(fullFileName)}`;
-                }
-
-                const response = await fetch(apiPath, {
+                const filename = fullFileName.slice('criteria/'.length);
+                const response = await fetch(`/api/criteria/${encodeURIComponent(filename)}`, {
                     method: 'PUT',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ content: content }),
@@ -1474,7 +1228,6 @@ function initAppInteractions(mainContent) {
                 exclude_keywords_enabled: document.getElementById('edit-exclude-keywords-enabled').checked,
                 exclude_keywords: parseExcludeKeywords(document.getElementById('edit-exclude-keywords').value),
                 auto_switch_on_risk: document.getElementById('edit-auto-switch-on-risk').checked,
-                cron: document.getElementById('edit-task-cron').value || null,
                 personal_only: document.getElementById('edit-personal-only').checked,
                 free_shipping: document.getElementById('edit-free-shipping').checked,
                 inspection_service: document.getElementById('edit-inspection-service').checked,
@@ -1487,7 +1240,6 @@ function initAppInteractions(mainContent) {
                 resale: document.getElementById('edit-resale').checked,
                 new_publish_option: document.getElementById('edit-new-publish-option').value || null,
                 region: editRegionValue || null,
-                bayes_profile: document.getElementById('edit-bayes-profile')?.value || 'bayes_v1',
             };
 
             // 保存更改不发送description字段，避免触发AI生成
@@ -1504,7 +1256,7 @@ function initAppInteractions(mainContent) {
             // 未加载或加载失败的选项不参与本次更新，保留后端的原设置。
             const sectionFields = {
                 account: ['bound_account'], reference: ['ai_prompt_base_file'],
-                bayes: ['bayes_profile'], region: ['region'],
+                region: ['region'],
                 workflow: ['workflow_binding'],
             };
             for (const section of savingContext.unavailable) {
@@ -1638,7 +1390,6 @@ function initAppInteractions(mainContent) {
             document.getElementById('edit-price-sort-order').value = taskData.price_sort_order || 'desc';
             document.getElementById('edit-max-pages').value = taskData.max_pages || 3;
             document.getElementById('edit-auto-switch-on-risk').checked = taskData.auto_switch_on_risk || false;
-            document.getElementById('edit-task-cron').value = taskData.cron || '';
             document.getElementById('edit-personal-only').checked = taskData.personal_only || false;
             document.getElementById('edit-free-shipping').checked = taskData.free_shipping || false;
             document.getElementById('edit-inspection-service').checked = taskData.inspection_service || false;
@@ -1655,7 +1406,6 @@ function initAppInteractions(mainContent) {
             for (const [id, value] of [
                 ['edit-bound-account', taskData.bound_account || ''],
                 ['edit-reference-file-selector', String(taskData.ai_prompt_base_file || '').replace(/^prompts[\\/]/i, '')],
-                ['edit-bayes-profile', taskData.bayes_profile || 'bayes_v1'],
                 ...['province', 'city', 'district'].map((part, index) => [`edit-region-${part}`, (taskData.region || '').split('/')[index] || '']),
             ]) {
                 const selector = document.getElementById(id);
@@ -1679,7 +1429,6 @@ function initAppInteractions(mainContent) {
                 })),
                 context.run('account', ['edit-bound-account'], () => loadEditAccountSelector(taskData.bound_account || '', context)),
                 context.run('reference', ['edit-reference-file-selector'], () => loadEditReferenceFileSelector(taskData.ai_prompt_base_file || '', context)),
-                context.run('bayes', ['edit-bayes-profile'], () => loadEditBayesProfileSelector(taskData.bayes_profile || 'bayes_v1', context)),
                 context.run('criteria', ['edit-criteria-content', 'edit-regenerate-criteria-btn'], () => loadEditCriteriaInfo(taskData, context)),
             ]);
             clearTimeout(context.timeout);
@@ -1722,21 +1471,6 @@ function initAppInteractions(mainContent) {
             }
         }
 
-        async function loadEditBayesProfileSelector(currentProfile = '', context) {
-            const selector = document.getElementById('edit-bayes-profile');
-            if (!selector) return;
-            try {
-                const rawProfiles = await context.json('/api/bayes');
-                if (!context.isCurrent()) return;
-                const profiles = buildBayesProfileList(rawProfiles, true);
-                if (currentProfile && !profiles.includes(currentProfile)) profiles.push(currentProfile);
-                renderBayesProfileOptions(selector, profiles, currentProfile);
-            } catch (error) {
-                throw error;
-            }
-        }
-
-        // 加载当前AI标准信息
         async function loadEditCriteriaInfo(taskData, context) {
             const statusText = document.getElementById('edit-criteria-status-text');
             const descTextarea = document.getElementById('edit-task-description');

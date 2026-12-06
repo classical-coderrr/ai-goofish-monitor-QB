@@ -36,16 +36,6 @@ LEGACY_MIGRATION_SCOPE = {
             "description": "迁移 jsonl 结果文件到 PostgreSQL，按任务名称匹配。",
         },
         {
-            "key": "bayes_profiles",
-            "label": "贝叶斯标准",
-            "description": "迁移 prompts/bayes 配置到数据库，作为系统级默认标准。",
-        },
-        {
-            "key": "bayes_samples",
-            "label": "贝叶斯样本",
-            "description": "迁移 prompts/bayes 中样本到数据库，作为系统预置样本。",
-        },
-        {
             "key": "platform_accounts",
             "label": "平台账号",
             "description": "迁移 state 目录账号到初始化管理员名下。",
@@ -82,7 +72,7 @@ LEGACY_MIGRATION_SCOPE = {
 
 
 MIGRATION_SCOPE = {
-    "policy_notice": "本地业务数据默认迁移到 .env 登录账户（WEB_USERNAME）名下；其他账户保持数据隔离。新建用户会自动初始化系统级基础 Prompt/AI 标准、贝叶斯模型和贝叶斯样本。",
+    "policy_notice": "本地业务数据默认迁移到 .env 登录账户（WEB_USERNAME）名下；其他账户保持数据隔离。新建用户会自动初始化系统级基础 Prompt/AI 标准。",
     "will_migrate": [
         {
             "key": "tasks",
@@ -98,16 +88,6 @@ MIGRATION_SCOPE = {
             "key": "prompt_templates",
             "label": "Prompt 模板",
             "description": "迁移 prompts/*.txt 为系统级 Prompt 模板（owner_id=NULL）。",
-        },
-        {
-            "key": "bayes_profiles",
-            "label": "贝叶斯模型",
-            "description": "迁移 prompts/bayes 模型为系统级基础资源（owner_id=NULL）。",
-        },
-        {
-            "key": "bayes_samples",
-            "label": "贝叶斯样本",
-            "description": "迁移 prompts/bayes 样本为系统级预置资源（owner_id=NULL）。",
         },
         {
             "key": "platform_accounts",
@@ -140,16 +120,6 @@ MIGRATION_SCOPE = {
             "key": "ai_criteria",
             "label": "系统级 AI 标准",
             "description": "新用户创建时会自动复制系统级 AI 标准到自己的私有空间。",
-        },
-        {
-            "key": "bayes_profiles",
-            "label": "系统级贝叶斯模型",
-            "description": "新用户创建时会自动复制系统级贝叶斯模型到自己的私有空间。",
-        },
-        {
-            "key": "bayes_samples",
-            "label": "系统级贝叶斯样本",
-            "description": "新用户创建时会自动复制系统级贝叶斯样本到自己的私有空间。",
         },
     ],
     "will_not_migrate": [
@@ -202,8 +172,6 @@ class DataMigrator:
             "tasks": {"migrated": 0, "skipped": 0, "errors": 0},
             "results": {"migrated": 0, "skipped": 0, "errors": 0},
             "prompt_templates": {"migrated": 0, "skipped": 0, "errors": 0},
-            "bayes_profiles": {"migrated": 0, "skipped": 0, "errors": 0},
-            "bayes_samples": {"migrated": 0, "skipped": 0, "errors": 0},
             "ai_criteria": {"migrated": 0, "skipped": 0, "errors": 0},
             "platform_accounts": {"migrated": 0, "skipped": 0, "errors": 0}
         }
@@ -363,36 +331,6 @@ class DataMigrator:
         )
         return total_results
     
-    def migrate_bayes_profiles(self, owner_id: Optional[str] = None) -> int:
-        """迁移贝叶斯配置"""
-        self.log("Migrating Bayes profiles...")
-        
-        profiles = self.local.list_bayes_profiles()
-        self.log(f"Found {len(profiles)} Bayes profiles to migrate")
-        
-        for profile_info in profiles:
-            version = profile_info.get("version")
-            self.log_verbose(f"Migrating Bayes profile: {version}")
-            
-            try:
-                profile = self.local.get_bayes_profile(version)
-                if profile and not self.dry_run:
-                    # 转换为数据库格式
-                    db_profile = {
-                        "version": version,
-                        "display_name": profile.get("display_name", version),
-                        "recommendation_fusion": profile.get("recommendation_fusion"),
-                        "bayes_feature_rules": profile.get("bayes_feature_rules"),
-                        "is_default": profile.get("is_default", False)
-                    }
-                    self.postgres.save_bayes_profile(db_profile, owner_id=None)  # 系统配置
-                self.stats["bayes_profiles"]["migrated"] += 1
-            except Exception as e:
-                self.log(f"Error migrating Bayes profile {version}: {e}", "ERROR")
-                self.stats["bayes_profiles"]["errors"] += 1
-        
-        self.log(f"Bayes profiles migrated: {self.stats['bayes_profiles']['migrated']}")
-        return self.stats["bayes_profiles"]["migrated"]
 
     def migrate_prompt_templates(self) -> int:
         """迁移 Prompt 模板（prompts/*.txt）到系统级资源。"""
@@ -447,41 +385,6 @@ class DataMigrator:
         )
         return migrated_total
     
-    def migrate_bayes_samples(self, owner_id: Optional[str] = None) -> int:
-        """迁移贝叶斯样本"""
-        self.log("Migrating Bayes samples...")
-        
-        profiles = self.local.list_bayes_profiles()
-        total_samples = 0
-        
-        for profile_info in profiles:
-            version = profile_info.get("version")
-            
-            # 获取样本
-            samples = self.local.get_bayes_samples(version)
-            self.log(f"  Found {len(samples)} samples for profile {version}")
-            
-            for sample in samples:
-                try:
-                    if not self.dry_run:
-                        db_sample = {
-                            "profile_version": version,
-                            "name": sample.get("name", "imported_sample"),
-                            "vector": sample.get("vector", []),
-                            "label": sample.get("label", 0),
-                            "source": sample.get("source", "preset"),
-                            "item_id": sample.get("item_id"),
-                            "note": sample.get("note")
-                        }
-                        self.postgres.add_bayes_sample(db_sample, owner_id=None)  # 系统预置
-                    self.stats["bayes_samples"]["migrated"] += 1
-                    total_samples += 1
-                except Exception as e:
-                    self.log_verbose(f"Error migrating sample: {e}")
-                    self.stats["bayes_samples"]["errors"] += 1
-        
-        self.log(f"Bayes samples migrated: {self.stats['bayes_samples']['migrated']}")
-        return total_samples
 
     def _load_local_ai_criteria_templates(self) -> List[Dict[str, str]]:
         """读取本地 AI 标准模板（requirement/ + criteria/）。"""
@@ -635,9 +538,6 @@ class DataMigrator:
         # 5. 迁移 Prompt 模板（系统级）
         self.migrate_prompt_templates()
 
-        # 6. 迁移贝叶斯配置和样本
-        self.migrate_bayes_profiles()
-        self.migrate_bayes_samples()
 
         # 7. 迁移 AI 标准（系统级基础资源）
         self.migrate_ai_criteria()

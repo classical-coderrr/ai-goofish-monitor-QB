@@ -1,7 +1,6 @@
 """合成文件与真实 FastAPI 路由接线测试；不启动业务配置或数据库。"""
 
 import ast
-import json
 from functools import wraps
 import logging
 import os
@@ -23,7 +22,7 @@ from fastapi.testclient import TestClient
 from src.file_safety import UnsafeFilePathError, check_scoped_path, validate_filename
 from src.runtime_paths import RuntimePaths
 from src import user_file_store as store
-from src.web.models import BayesUpdate, NewPromptRequest, PromptUpdate
+from src.web.models import PromptUpdate
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,13 +42,10 @@ def load_settings(storage_backend, storage, current_user):
         return current_user[0]
 
     names = {
-        "_require_ai_access", "_require_ai_or_tasks_access", "_resolve_current_user_id",
+        "_require_ai_or_tasks_access", "_resolve_current_user_id",
         "_resolve_owner_for_scoped_files", "_validate_safe_filename", "_file_operation_error",
-        "_file_api_errors", "list_prompts", "create_new_prompt", "get_prompt_content",
-        "update_prompt_content", "delete_prompt",
+        "_file_api_errors", "list_prompts", "get_prompt_content",
         "list_criteria_files", "get_criteria_content", "update_criteria_content",
-        "list_bayes_profiles", "create_bayes_profile", "get_bayes_profile",
-        "update_bayes_profile", "delete_bayes_profile", "_normalize_bayes_version",
     }
     path = ROOT / "src/web/settings_manager.py"
     tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -61,11 +57,10 @@ def load_settings(storage_backend, storage, current_user):
         "has_category": lambda user, name: name in user.get("categories", []),
         "Optional": Optional, "wraps": wraps, "os": os, "aiofiles": aiofiles,
         "logger": logging.getLogger(__name__), "validate_filename": validate_filename,
-        "UnsafeFilePathError": UnsafeFilePathError, "NewPromptRequest": NewPromptRequest,
+        "UnsafeFilePathError": UnsafeFilePathError,
         "PromptUpdate": PromptUpdate, "resolve_scoped_path": store.resolve_scoped_path,
         "list_scoped_files": store.list_scoped_files, "STORAGE_BACKEND": lambda: storage_backend[0],
         "get_storage": lambda: storage,
-        "json": json, "BayesUpdate": BayesUpdate, "get_shared_path": store.get_shared_path,
     }
     exec(compile(ast.Module(body=nodes, type_ignores=[]), str(path), "exec"), namespace)
     app = FastAPI()
@@ -150,7 +145,7 @@ class ScopedFileTests(FileFixture):
                 sys.meta_path.insert(0, NoConfig())
                 from src import user_file_store as store
                 assert store.get_shared_path("prompts", "nested/sample.txt") == Path("prompts/sample.txt")
-                assert store.get_user_scoped_path("bayes", "model.json", "owner") == Path("state/user_files/owner/bayes/model.json")
+                assert store.get_user_scoped_path("criteria", "model.txt", "owner") == Path("state/user_files/owner/criteria/model.txt")
                 old_path = Path.cwd() / "old-task.txt"
                 assert store.resolve_virtual_task_file(str(old_path), "owner") == old_path
                 assert not list(Path.cwd().iterdir())
@@ -266,21 +261,18 @@ class FileApiTests(FileFixture):
         self.namespace, self.client = load_settings(self.backend, self.storage, self.user)
         self.addCleanup(self.client.close)
 
-    def test_roundtrip_file_api_and_extension_compatibility(self):
-        created = self.client.post("/api/prompts", json={"filename": "中文", "content": "初版"})
-        self.assertEqual(created.status_code, 200, created.text)
-        self.assertEqual(self.client.get("/api/prompts/中文.txt").json()["content"], "初版")
-        self.assertEqual(self.client.put("/api/prompts/中文.txt", json={"content": "新版"}).status_code, 200)
+    def test_tasks_can_read_existing_prompt_and_extension_is_optional(self):
+        self.user[0]["categories"] = ["tasks"]
+        self.write(self.paths.data_path("assets/prompts/中文.txt"), "已有模板")
+        self.assertEqual(self.client.get("/api/prompts/中文").json()["content"], "已有模板")
         self.assertEqual(self.client.get("/api/prompts").json(), ["中文.txt"])
-        self.assertEqual(self.client.delete("/api/prompts/中文.txt").status_code, 200)
-        self.assertEqual(self.client.get("/api/prompts/中文.txt").status_code, 404)
 
     def test_bad_api_inputs_have_no_file_or_storage_side_effect(self):
         for backend in ("file", "postgres"):
             self.backend[0] = backend
-            for name in BAD_NAMES:
+            for name in ("CON.txt", "x.txt:stream", "a..txt"):
                 with self.subTest(name=name, backend=backend):
-                    response = self.client.post("/api/prompts", json={"filename": name, "content": "never"})
+                    response = self.client.get(f"/api/prompts/{name}")
                     self.assertEqual(response.status_code, 400, response.text)
         self.assertFalse(self.paths.data_root.exists())
         self.assertEqual(self.storage.mock_calls, [])
@@ -289,7 +281,7 @@ class FileApiTests(FileFixture):
         for user, expected in ((None, 401), ({"id": "a", "categories": []}, 403)):
             self.user[0] = user
             self.assertEqual(self.client.get("/api/prompts").status_code, expected)
-            self.assertEqual(self.client.post("/api/prompts", json={"filename": "x", "content": "x"}).status_code, expected)
+            self.assertEqual(self.client.get("/api/prompts/x.txt").status_code, expected)
         self.assertEqual(self.storage.mock_calls, [])
         self.assertFalse(self.paths.data_root.exists())
 
@@ -305,27 +297,10 @@ class FileApiTests(FileFixture):
         self.assertEqual(response.status_code, 500)
         self.assertNotIn(str(self.root), response.text)
 
-    def test_postgres_update_delete_keep_authenticated_owner(self):
-        self.backend[0] = "postgres"
-        self.storage.get_prompt_template.return_value = {"content": "system", "is_default": True}
-        self.assertEqual(self.client.put("/api/prompts/shared.txt", json={"content": "private"}).status_code, 200)
-        self.assertEqual(self.storage.save_prompt_template.call_args.kwargs, {"owner_id": "owner-a"})
-        self.storage.delete_prompt_template.return_value = False
-        response = self.client.delete("/api/prompts/shared.txt")
-        self.assertEqual(response.status_code, 400)
-        self.storage.delete_prompt_template.assert_called_once_with("shared.txt", owner_id="owner-a")
-        self.storage.get_prompt_template.return_value = None
-        self.assertEqual(self.client.put("/api/prompts/other.txt", json={"content": "overwrite"}).status_code, 404)
-        self.assertEqual(self.storage.save_prompt_template.call_count, 1)
-
     def test_postgres_routes_use_authenticated_owner_not_input_owner(self):
         self.backend[0] = "postgres"
-        self.storage.get_prompt_template.return_value = None
-        response = self.client.post("/api/prompts", json={"filename": "中文", "content": "测试", "owner_id": "owner-b"})
-        self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(self.storage.save_prompt_template.call_args.kwargs["owner_id"], "owner-a")
         self.storage.get_prompt_template.return_value = {"content": "owner-a"}
-        self.assertEqual(self.client.get("/api/prompts/中文.txt").json()["content"], "owner-a")
+        self.assertEqual(self.client.get("/api/prompts/中文.txt?owner_id=owner-b").json()["content"], "owner-a")
         self.storage.get_prompt_template.assert_called_with("中文.txt", owner_id="owner-a")
         self.user[0] = {"id": "owner-b", "categories": ["ai"]}
         self.storage.get_prompt_template.return_value = None
@@ -344,7 +319,7 @@ class ExtendedFileApiTests(FileFixture):
         self.addCleanup(self.client.close)
 
     def test_seed_updates_write_override_and_never_modify_program_defaults(self):
-        for route, kind, name in (("prompts", "prompts", "seed.txt"), ("criteria", "criteria", "seed.txt"), ("criteria", "requirement", "req.txt"), ("bayes", "prompts/bayes", "seed.json")):
+        for route, kind, name in (("criteria", "criteria", "seed.txt"), ("criteria", "requirement", "req.txt")):
             with self.subTest(kind=kind):
                 seed = self.paths.program_path(f"defaults/{kind}/{name}")
                 self.write(seed, "seed-original")
@@ -354,19 +329,21 @@ class ExtendedFileApiTests(FileFixture):
                 self.assertEqual(self.paths.data_path(f"assets/{kind}/{name}").read_text(encoding="utf-8"), "override")
                 self.assertEqual(self.client.get(f"/api/{route}/{name}").json()["content"], "override")
 
-    def test_seed_delete_rejected_and_override_delete_restores_seed(self):
-        for route, kind, name in (("prompts", "prompts", "seed.txt"), ("bayes", "prompts/bayes", "seed.json")):
-            with self.subTest(route=route):
-                seed = self.paths.program_path(f"defaults/{kind}/{name}")
-                self.write(seed, "seed-original")
-                response = self.client.delete(f"/api/{route}/{name}")
-                self.assertEqual(response.status_code, 400, response.text)
-                self.assertEqual(seed.read_text(encoding="utf-8"), "seed-original")
-                override = self.paths.data_path(f"assets/{kind}/{name}")
-                self.write(override, "override")
-                self.assertEqual(self.client.delete(f"/api/{route}/{name}").status_code, 200)
-                self.assertFalse(override.exists())
-                self.assertEqual(self.client.get(f"/api/{route}/{name}").json()["content"], "seed-original")
+    def test_prompt_mutations_are_disabled_and_existing_override_is_readable(self):
+        seed = self.paths.program_path("defaults/prompts/seed.txt")
+        override = self.paths.data_path("assets/prompts/seed.txt")
+        self.write(seed, "出厂模板")
+        self.assertEqual(self.client.get("/api/prompts/seed.txt").json()["content"], "出厂模板")
+        self.write(override, "已有模板")
+        for backend in ("file", "postgres"):
+            self.backend[0] = backend
+            for method, url in (("post", "/api/prompts"), ("put", "/api/prompts/seed.txt"), ("delete", "/api/prompts/seed.txt")):
+                self.assertEqual(self.client.request(method, url, json={"filename": "seed.txt", "content": "修改"}).status_code, 405)
+        self.assertEqual(seed.read_text(encoding="utf-8"), "出厂模板")
+        self.assertEqual(override.read_text(encoding="utf-8"), "已有模板")
+        self.backend[0] = "file"
+        self.assertEqual(self.client.get("/api/prompts/seed.txt").json()["content"], "已有模板")
+        self.assertEqual(self.storage.mock_calls, [])
 
     def test_criteria_requirement_priority_and_private_copy_isolation(self):
         self.backend[0] = "postgres"
@@ -388,82 +365,44 @@ class ExtendedFileApiTests(FileFixture):
         self.assertEqual(self.client.get("/api/criteria/criteria.txt").json()["content"], "private")
         self.assertEqual(self.client.get("/api/criteria").json(), ["criteria.txt"])
         self.assertEqual(self.client.put("/api/criteria/missing.txt", json={"content": "no"}).status_code, 404)
-
-    def test_bayes_file_roundtrip_and_extension(self):
-        self.assertEqual(self.client.post("/api/bayes", json={"filename": "中文", "content": "{}"}).status_code, 200)
-        self.assertEqual(self.client.post("/api/bayes", json={"filename": "中文", "content": "duplicate"}).status_code, 400)
-        self.assertEqual(self.client.get("/api/bayes").json(), ["中文.json"])
-        self.assertEqual(self.client.put("/api/bayes/中文", json={"content": '{"version":"中文"}'}).status_code, 200)
-        self.assertEqual(json.loads(self.client.get("/api/bayes/中文").json()["content"]), {"version": "中文"})
-        self.assertEqual(self.client.delete("/api/bayes/中文").status_code, 200)
-        self.assertEqual(self.client.delete("/api/bayes/中文").status_code, 404)
-
-    def test_bayes_pg_payload_version_owner_and_shared_delete_protection(self):
-        self.backend[0] = "postgres"
-        self.storage.get_bayes_profile.return_value = None
-        result = self.client.post("/api/bayes", json={"filename": "中文", "content": '{"version":"other","weight":0.3}', "owner_id": "other"})
-        self.assertEqual(result.status_code, 200, result.text)
-        self.storage.save_bayes_profile.assert_called_with({"version": "中文", "weight": 0.3}, owner_id="owner-a")
-        self.storage.get_bayes_profile.return_value = {"version": "中文"}
-        self.assertEqual(self.client.put("/api/bayes/中文.json", json={"content": '{"weight":0.4}'}).status_code, 200)
-        self.storage.save_bayes_profile.assert_called_with({"version": "中文", "weight": 0.4}, owner_id="owner-a")
-        self.storage.delete_bayes_profile.return_value = False
-        self.assertEqual(self.client.delete("/api/bayes/中文.json").status_code, 400)
-        self.storage.delete_bayes_profile.assert_called_with("中文", owner_id="owner-a")
-        self.storage.delete_bayes_profile.return_value = True
-        self.assertIn("共享模板仍保留", self.client.delete("/api/bayes/中文.json").json()["message"])
-        self.storage.list_bayes_profiles.return_value = [{"version": "中文"}]
-        self.assertEqual(self.client.get("/api/bayes").json(), ["中文.json"])
+    def test_removed_model_routes_return_404_without_storage_access(self):
+        for backend in ("file", "postgres"):
+            self.backend[0] = backend
+            for method, url in (
+                ("get", "/api/bayes"), ("post", "/api/bayes"),
+                ("get", "/api/bayes/旧模型.json"), ("put", "/api/bayes/旧模型.json"),
+                ("delete", "/api/bayes/旧模型.json"), ("get", "/api/guides/bayes"),
+            ):
+                response = self.client.request(method, url, json={"filename": "旧模型", "content": "{}"})
+                self.assertEqual(response.status_code, 404, (method, url))
+        self.assertEqual(self.storage.mock_calls, [])
         self.assertFalse(self.paths.data_root.exists())
 
-    def test_bayes_invalid_pg_json_never_saved(self):
-        self.backend[0] = "postgres"
-        for content in ("{", "[]", '"text"', "null", "1"):
-            self.storage.get_bayes_profile.return_value = None
-            self.assertEqual(self.client.post("/api/bayes", json={"filename": "x", "content": content}).status_code, 400)
-            self.storage.get_bayes_profile.return_value = {"version": "x"}
-            self.assertEqual(self.client.put("/api/bayes/x", json={"content": content}).status_code, 400)
-        self.storage.save_bayes_profile.assert_not_called()
-
-    def test_bayes_pg_fallback_reads_only_current_private_and_shared(self):
-        self.backend[0] = "postgres"
-        private = store.resolve_scoped_path("bayes", "a.json", "owner-a", for_write=True)
-        private.write_text("private-a", encoding="utf-8")
-        self.write(self.paths.data_path("assets/prompts/bayes/shared.json"), "shared")
-        self.storage.get_bayes_profile.side_effect = RuntimeError("synthetic failure")
-        self.storage.list_bayes_profiles.side_effect = RuntimeError("synthetic failure")
-        with mock.patch.object(self.namespace["logger"], "warning"):
-            self.assertEqual(self.client.get("/api/bayes/a.json").json()["content"], "private-a")
-            self.user[0] = {"id": "owner-b", "categories": ["ai"]}
-            self.assertEqual(self.client.get("/api/bayes/a.json").status_code, 404)
-            self.assertEqual(self.client.get("/api/bayes").json(), ["shared.json"])
-        self.storage.get_bayes_profile.assert_called_with("a", owner_id="owner-b")
-
     def test_remaining_file_routes_permission_matrix(self):
-        operations = (("get", "/api/criteria", None), ("get", "/api/criteria/a.txt", None), ("put", "/api/criteria/a.txt", {"content": "x"}), ("get", "/api/bayes", None), ("get", "/api/bayes/a", None), ("post", "/api/bayes", {"filename": "a", "content": "{}"}), ("put", "/api/bayes/a", {"content": "{}"}), ("delete", "/api/bayes/a", None))
+        operations = (("get", "/api/criteria", None), ("get", "/api/criteria/a.txt", None), ("put", "/api/criteria/a.txt", {"content": "x"}))
         for user, status in ((None, 401), ({"id": "a", "categories": []}, 403)):
             self.user[0] = user
             for method, url, payload in operations:
                 response = self.client.request(method, url, **({"json": payload} if payload else {}))
                 self.assertEqual(response.status_code, status, (method, url, response.text))
         self.user[0] = {"id": "a", "categories": ["tasks"]}
-        for method, url, payload in operations[5:]:
-            self.assertEqual(self.client.request(method, url, **({"json": payload} if payload else {})).status_code, 403)
+        # 任务权限仍可读写 AI 标准；空列表返回 200，不存在的文件返回 404。
+        for method, url, payload in operations:
+            expected = 200 if url == "/api/criteria" else 404
+            self.assertEqual(self.client.request(method, url, **({"json": payload} if payload else {})).status_code, expected)
         self.assertEqual(self.storage.mock_calls, [])
         self.assertFalse(self.paths.data_root.exists())
 
     def test_invalid_names_and_file_io_errors_are_sanitized(self):
         for backend in ("file", "postgres"):
             self.backend[0] = backend
-            for name in BAD_NAMES:
-                self.assertEqual(self.client.post("/api/bayes", json={"filename": name, "content": "{}"}).status_code, 400)
-            for route in ("criteria", "bayes"):
+            for route in ("criteria",):
                 for method in ("get", "put"):
                     response = self.client.request(method, f"/api/{route}/CON", **({"json": {"content": "x"}} if method == "put" else {}))
                     self.assertEqual(response.status_code, 400)
         self.assertEqual(self.storage.mock_calls, [])
         self.backend[0] = "file"
-        for route, kind, name in (("criteria", "criteria", "x.txt"), ("bayes", "prompts/bayes", "x.json")):
+        for route, kind, name in (("criteria", "criteria", "x.txt"),):
             self.write(self.paths.data_path(f"assets/{kind}/{name}"), "keep")
             with mock.patch.object(aiofiles, "open", side_effect=OSError(f"secret path {self.root}")):
                 response = self.client.get(f"/api/{route}/{name}")

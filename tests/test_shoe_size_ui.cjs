@@ -42,6 +42,21 @@ test('结果卡片把鞋码放在个人闲置和全新标签右侧', () => {
     assert.deepEqual(tags.slice(0, 3), ['个人闲置', '全新', '鞋码：42 码']);
 });
 
+test('历史融合评分和反馈标记不再出现在结果卡片', () => {
+    const html = context.renderResultsGrid({ items: [{
+        商品信息: { 商品标题: '历史商品', 商品链接: 'https://example.test/item?id=2' },
+        feedback_status: 'trusted',
+        ml_precalc: { bayes: { profile: '旧模型' } },
+        ai_analysis: {
+            is_recommended: true, recommendation_level: 'CAUTIOUS_BUY',
+            confidence_score: 0.8, reason: '保留的 AI 分析',
+            recommendation_score_v2: { recommendation_score: 99, bayesian: { score: 1 } },
+        },
+    }] });
+    assert.match(html, /保留的 AI 分析/);
+    assert.doesNotMatch(html, /data-feedback|overlay-fb|score-detail|99\.0分|贝叶斯/);
+});
+
 test('货号识别卡片把鞋码放在 UPC 下方', () => {
     context.renderArticleCards([{ title: '球鞋 42码', sku: 'ABC-123', upc: '123456789012', status: 'found' }]);
     assert.match(grid.innerHTML, /<strong>UPC：<\/strong><span>123456789012<\/span><\/p>\s*<p><strong>鞋码：<\/strong><span>42 码<\/span>/);

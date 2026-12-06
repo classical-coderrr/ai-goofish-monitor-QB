@@ -296,7 +296,7 @@ def test_worker_rotates_between_real_queued_tasks(workspace, monkeypatch):
     asyncio.run(scenario())
 
 
-def test_manual_and_scheduled_start_share_lock():
+def test_concurrent_manual_starts_share_lock():
     from src.dify_mardi.integration import serialize_start
     async def scenario():
         processes = {}
@@ -309,14 +309,7 @@ def test_manual_and_scheduled_start_share_lock():
             fetcher_processes[task_name] = True
             starts.append(task_name)
             return "started"
-        @serialize_start
-        async def scheduled(task_id, task_name, fetcher_processes, update_task_running_status, owner_id=None):
-            if task_name in fetcher_processes:
-                return "existing"
-            await asyncio.sleep(.01)
-            fetcher_processes[task_name] = True
-            starts.append(task_name)
-            return "started"
-        result = await asyncio.gather(manual(0,"同一任务",processes,owner_id="owner"), scheduled(0,"同一任务",processes,None,owner_id="owner"))
+        result = await asyncio.gather(manual(0, "同一任务", processes, owner_id="owner"),
+                                      manual(0, "同一任务", processes, owner_id="owner"))
         assert result == ["started", "existing"] and starts == ["同一任务"]
     asyncio.run(scenario())

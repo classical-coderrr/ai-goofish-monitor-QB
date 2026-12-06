@@ -208,28 +208,7 @@ class StorageInterface(ABC):
     ) -> int:
         """删除监控结果，返回删除数量"""
         pass
-    
-    # ============== 贝叶斯配置管理 ==============
-    
-    @abstractmethod
-    def get_bayes_profile(self, version: str, owner_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
-        """获取贝叶斯配置"""
-        pass
-    
-    @abstractmethod
-    def save_bayes_profile(self, profile: Dict[str, Any], owner_id: Optional[str] = None) -> Dict[str, Any]:
-        """保存贝叶斯配置"""
-        pass
-    
-    @abstractmethod
-    def list_bayes_profiles(self, owner_id: Optional[str] = None, include_system: bool = True) -> List[Dict[str, Any]]:
-        """获取贝叶斯配置列表"""
-        pass
 
-    @abstractmethod
-    def delete_bayes_profile(self, version: str, owner_id: Optional[str] = None) -> bool:
-        """删除贝叶斯配置"""
-        pass
 
     # ============== Prompt 模板管理 ==============
 
@@ -252,66 +231,6 @@ class StorageInterface(ABC):
         """保存 Prompt 模板"""
         pass
 
-    @abstractmethod
-    def delete_prompt_template(self, id_or_name: str, owner_id: Optional[str] = None) -> bool:
-        """删除 Prompt 模板"""
-        pass
-    
-    # ============== 贝叶斯样本管理 ==============
-    
-    @abstractmethod
-    def get_bayes_samples(
-        self, 
-        profile_version: str, 
-        owner_id: Optional[str] = None,
-        label: Optional[int] = None,
-        include_system: bool = True
-    ) -> List[Dict[str, Any]]:
-        """获取贝叶斯样本"""
-        pass
-    
-    @abstractmethod
-    def add_bayes_sample(self, sample: Dict[str, Any], owner_id: Optional[str] = None) -> Dict[str, Any]:
-        """添加贝叶斯样本"""
-        pass
-    
-    @abstractmethod
-    def delete_bayes_sample(self, sample_id: str, owner_id: Optional[str] = None) -> bool:
-        """删除贝叶斯样本"""
-        pass
-    
-    # ============== 用户反馈管理 ==============
-    
-    @abstractmethod
-    def save_feedback(
-        self, 
-        user_id: str,
-        result_id: str, 
-        feedback_type: str, 
-        feature_vector: List[float]
-    ) -> Dict[str, Any]:
-        """保存用户反馈"""
-        pass
-    
-    @abstractmethod
-    def get_feedbacks(
-        self, 
-        user_id: Optional[str] = None,
-        result_id: Optional[str] = None,
-        limit: int = 100
-    ) -> List[Dict[str, Any]]:
-        """获取用户反馈列表"""
-        pass
-    
-    @abstractmethod
-    def delete_feedback(
-        self,
-        user_id: str,
-        result_id: str
-    ) -> bool:
-        """删除指定结果的用户反馈，返回是否成功"""
-        pass
-    
     # ============== AI标准管理 ==============
     
     @abstractmethod

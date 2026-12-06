@@ -1,3 +1,5 @@
+> 本文件为旧版说明归档；当前功能以 [README.md](README.md) 为准。定时采集、模型管理、贝叶斯融合评分及样本反馈已移除。
+
 <a href="https://github.com/banbanzhige/ai-goofish-monitor-QB" title="ai-goofish-monitor-QB">
   <img src="/images/logo/banner.png" alt="ai-goofish-monitor-QB Banner" width="100%">
 </a>

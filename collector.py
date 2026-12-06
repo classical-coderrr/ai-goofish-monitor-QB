@@ -140,9 +140,9 @@ async def main():
 
     parser.add_argument("--config", type=str, default="config.json", help="指定任务配置文件路径（默认为 config.json）")
 
-    parser.add_argument("--task-name", type=str, help="只运行指定名称的单个任务 (用于定时任务调度)")
+    parser.add_argument("--task-name", type=str, help="只运行指定名称的单个任务")
 
-    parser.add_argument("--start-reason", type=str, default="手动开始", help="任务开始原因（可选值：manual 手动开始，scheduled 定时开始）")
+    parser.add_argument("--start-reason", help=argparse.SUPPRESS)  # 兼容仍传入旧参数的脚本
 
     args = parser.parse_args()
 
@@ -343,9 +343,9 @@ async def main():
 
         logger.info(
 
-            f"** 定时任务模式：只执行任务 '{args.task_name}' **",
+            f"** 单任务模式：只执行任务 '{args.task_name}' **",
 
-            extra={"event": "scheduled_mode", "task_name": args.task_name}
+            extra={"event": "single_task_mode", "task_name": args.task_name}
 
         )
 
@@ -407,28 +407,6 @@ async def main():
 
 
 
-    # 确定任务开始原因
-
-    if args.start_reason == "scheduled":
-
-        start_reason = "定时开始"
-
-    elif args.start_reason == "manual":
-
-        start_reason = "手动开始"
-
-    elif args.task_name:
-
-        # 默认情况下，如果有--task-name参数但没有指定--start-reason，视为定时开始
-
-        start_reason = "定时开始"
-
-    else:
-
-        start_reason = "手动开始"
-
-    
-
     # 为每个启用的任务创建一个异步执行协程
 
     coroutines = []
@@ -451,7 +429,7 @@ async def main():
 
             from src.notifier import notifier
 
-            await notifier.send_task_start_notification(task_name, start_reason)
+            await notifier.send_task_start_notification(task_name, "手动开始")
 
         except ImportError as e:
 

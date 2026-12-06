@@ -1306,15 +1306,6 @@ async def get_my_assets(user: dict = Depends(get_current_user_required)):
         )
         ai_criteria = []
 
-    try:
-        bayes_profiles = storage.list_bayes_profiles(owner_id=owner_id, include_system=False)
-    except Exception as exc:
-        logger.warning(
-            "读取Bayes资产失败，已降级为空列表",
-            extra={"event": "user_assets_bayes_profiles_failed", "user_id": user_id},
-            exc_info=exc
-        )
-        bayes_profiles = []
 
     return {
         "summary": {
@@ -1324,7 +1315,6 @@ async def get_my_assets(user: dict = Depends(get_current_user_required)):
             "api_configs_total": len(api_configs),
             "notification_configs_total": len(notification_configs),
             "ai_criteria_total": len(ai_criteria),
-            "bayes_profiles_total": len(bayes_profiles),
         },
         "task_assets": task_assets,
         "accounts": [

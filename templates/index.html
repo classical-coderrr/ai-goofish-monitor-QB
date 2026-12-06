@@ -6,14 +6,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>咸鱼AI智能推荐机器人</title>
     <link rel="icon" type="image/png" href="/images/logo/favicon 32x32.png" sizes="32x32">
-    <link rel="stylesheet" href="/static/css/style.css?v=20261116-monitor-browser-1">
+    <link rel="stylesheet" href="/static/css/style.css?v=20261206-module-removal">
     <link rel="stylesheet" href="/static/css/dewu_comparison.css?v=20261018-auto-1">
     <link rel="stylesheet" href="/static/css/result_cleaning.css?v=20261020-task-scope-1">
     <link rel="stylesheet" href="/static/css/duplicate_review.css?v=20261020-1">
     <link rel="stylesheet" href="/static/css/product_organize.css?v=20261021-agent-2">
     <link rel="stylesheet" href="/static/css/product_cleaning.css?v=20261030-continue-1">
     <link rel="stylesheet" href="/static/css/data_tables.css?v=20261020-1">
-    <link rel="stylesheet" href="/static/css/bayes_visual.css">
     <link rel="stylesheet" href="/static/css/dify_delivery.css?v=20261106-1">
     <!-- SweetAlert2 -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css">
@@ -496,12 +495,7 @@
                             <span id="nav-count-accounts" class="nav-count-badge nav-count-muted" aria-label="有效账号数">0</span>
                         </a>
                     </li>
-                    <li>
-                        <a href="#scheduled" class="nav-link">
-                            <span class="nav-link-label">定时任务</span>
-                            <span id="nav-count-scheduled" class="nav-count-badge nav-count-muted" aria-label="排队待执行任务数">0</span>
-                        </a>
-                    </li>
+
                     <li><a href="#results" class="nav-link">结果查看</a></li>
                     <li><a href="#excel-tasks" class="nav-link">Excel任务</a></li>
                     <li><a href="#data-tables" class="nav-link">数据表中心</a></li>
@@ -510,7 +504,6 @@
                     <li><a href="#mendao-query" class="nav-link">查询得物销量和到手价</a></li>
                     <li><a href="#logs" class="nav-link">运行日志</a></li>
                     <li><a href="#notifications" class="nav-link">通知配置</a></li>
-                    <li><a href="#model-management" class="nav-link">模型管理</a></li>
                     <li><a href="#settings" class="nav-link">系统设置</a></li>
                     <li id="nav-users-admin" style="display: none;"><a href="#user-data" class="nav-link">用户数据</a>
                     </li>
@@ -662,14 +655,6 @@
                         <p class="form-hint">选择省/市/区（可只选到任意层级）</p>
                     </div>
                     <div class="form-group">
-                        <label for="task-cron">定时执行 (Cron 表达式)
-                            <a href="https://crontab.guru/" target="_blank" rel="noopener noreferrer"
-                                title="点击查看Cron表达式帮助">[帮助]</a>
-                        </label>
-                        <input type="text" id="task-cron" name="cron" placeholder="分 时 日 月 周 (例如: 0 8 * * *)">
-                        <p class="form-hint">留空则不启用定时执行。例如 "0 22 * * *" 表示每晚22:00执行。</p>
-                    </div>
-                    <div class="form-group">
                         <label for="reference-file-selector">参考文件模板</label>
                         <div style="display: flex; align-items: center; gap: 10px;">
                             <select id="reference-file-selector"
@@ -686,14 +671,6 @@
                         <pre id="reference-file-preview"
                             style="background-color: #f5f5f5; padding: 10px; border-radius: 4px; max-height: 200px; overflow-y: auto;">参考文件内容...</pre>
                         <p class="form-hint">预览内容不可修改，修改请前往系统设置 > Prompt 管理</p>
-                    </div>
-                    <div class="form-group">
-                        <label for="bayes-profile">Bayes 参数</label>
-                        <select id="bayes-profile" name="bayes_profile" class="styled-select">
-                            <option value="bayes_v1" selected>bayes_v1（默认）</option>
-                            <option value="disabled">不启用（仅AI证据链）</option>
-                        </select>
-                        <p class="form-hint">每个任务可选择不同的 Bayes 先验参数版本</p>
                     </div>
                     <div class="form-group">
                         <label for="task-description">详细购买需求<span class="required-pill">必填</span></label>
@@ -879,14 +856,6 @@
                         </div>
                         <p class="form-hint">选择省/市/区（可只选到任意层级）</p>
                     </div>
-                    <div class="form-group">
-                        <label for="edit-task-cron">定时执行 (Cron 表达式)
-                            <a href="https://crontab.guru/" target="_blank" rel="noopener noreferrer"
-                                title="点击查看Cron表达式帮助">[帮助]</a>
-                        </label>
-                        <input type="text" id="edit-task-cron" name="cron" placeholder="分 时 日 月 周 (例如: 0 8 * * *)">
-                        <p class="form-hint">留空则不启用定时执行。例如 "0 22 * * *" 表示每晚22:00执行。</p>
-                    </div>
                     <!-- AI标准模块 -->
                     <div class="form-group">
                         <label for="edit-reference-file-selector">参考文件模板</label>
@@ -902,14 +871,6 @@
                     <div class="form-group" id="edit-reference-preview-container" style="display: none;">
                         <pre id="edit-reference-file-preview"
                             style="background-color: #f5f5f5; padding: 10px; border-radius: 4px; max-height: 120px; overflow-y: auto; font-size: 11px; margin: 0;">参考文件内容...</pre>
-                    </div>
-                    <div class="form-group">
-                        <label for="edit-bayes-profile">Bayes 参数</label>
-                        <select id="edit-bayes-profile" name="bayes_profile" class="styled-select">
-                            <option value="bayes_v1">bayes_v1（默认）</option>
-                            <option value="disabled">不启用（仅AI证据链）</option>
-                        </select>
-                        <p class="form-hint">编辑任务时可切换 Bayes 先验参数版本</p>
                     </div>
 
                     <!-- AI标准Tab切换 -->
@@ -997,14 +958,6 @@
                                     style="flex-shrink: 0; background-color: #52c41a; color: white; border-color: #52c41a; padding: 10px 16px;">预览</button>
                             </div>
                             <p class="form-hint">推荐提升输出上限后使用baseV2_prompt，默认使用base_prompt</p>
-                        </div>
-                        <div class="form-group">
-                            <label for="ai-criteria-bayes-profile">Bayes 参数</label>
-                            <select id="ai-criteria-bayes-profile"
-                                style="width: 100%; padding: 10px 12px; font-size: 14px; border: 1px solid #d9d9d9; border-radius: 4px; transition: border-color 0.3s; box-sizing: border-box;">
-                                <option value="">正在加载...</option>
-                            </select>
-                            <p class="form-hint">默认展示当前任务绑定的 Bayes 参数</p>
                         </div>
                         <div class="form-group" id="ai-criteria-preview-container" style="display: none;">
                             <label for="ai-criteria-preview-content">参考文件预览</label>
@@ -1281,8 +1234,8 @@
     </div>
 
 
-    <script src="/static/js/modules/app_state.js"></script>
-    <script src="/static/js/modules/templates.js?v=20261116-monitor-browser-1"></script>
+    <script src="/static/js/modules/app_state.js?v=20261206-module-removal"></script>
+    <script src="/static/js/modules/templates.js?v=20261206-module-removal"></script>
     <script src="/static/js/modules/dewu_comparison_view.js?v=20261018-auto-1"></script>
     <script src="/static/js/modules/result_cleaning_view.js?v=20261021-organize-1"></script>
     <script src="/static/js/modules/duplicate_review_view.js?v=20261021-agent-2"></script>
@@ -1300,25 +1253,22 @@
     <script src="/static/js/utils/notification.js"></script>
 
     <!-- Application Scripts -->
-    <script src="/static/js/modules/api.js?v=20261116-monitor-browser-1"></script>
-    <script src="/static/js/modules/render.js?v=20261019-browser-window-2"></script>
+    <script src="/static/js/modules/api.js?v=20261206-module-removal"></script>
+    <script src="/static/js/modules/render.js?v=20261206-module-removal"></script>
     <script src="/static/js/modules/region.js?v=20261111-edit-speed"></script>
     <script src="/static/js/modules/ui_shell.js"></script>
-    <script src="/static/js/modules/tasks_editor.js"></script>
-    <script src="/static/js/modules/reorder.js"></script>
+    <script src="/static/js/modules/tasks_editor.js?v=20261206-module-removal"></script>
+    <script src="/static/js/modules/reorder.js?v=20261206-module-removal"></script>
     <script src="/static/js/modules/accounts_view.js"></script>
     <script src="/static/js/account_policy.js"></script>
-    <script src="/static/js/modules/users_view.js?v=20261111-remove-prompt-workflow"></script>
+    <script src="/static/js/modules/users_view.js?v=20261206-module-removal"></script>
     <script src="/static/js/modules/logs_view.js"></script>
-    <script src="/static/js/modules/results_view.js?v=20261018-sales-1"></script>
+    <script src="/static/js/modules/results_view.js?v=20261206-module-removal"></script>
     <script src="/static/js/modules/notifications_view.js?v=20261019-browser-window-2"></script>
-    <script src="/static/js/modules/settings_view.js?v=20261019-browser-window-2"></script>
-    <script src="/static/js/modules/bayes_visual_manager.js"></script>
+    <script src="/static/js/modules/settings_view.js?v=20261206-module-removal"></script>
     <script src="/static/js/modules/dify_delivery.js?v=20261111-excel-tasks-1"></script>
-    <script src="/static/js/modules/app_interactions.js?v=20261205-task-edit-1"></script>
-    <script src="/static/js/modules/navigation.js?v=20261116-monitor-browser-1"></script>
-    <script src="/static/js/score_modal.js"></script>
-    <script src="/static/js/bayes_init.js"></script>
+    <script src="/static/js/modules/app_interactions.js?v=20261206-module-removal"></script>
+    <script src="/static/js/modules/navigation.js?v=20261206-module-removal"></script>
     <script src="/static/js/main.js?v=20261106-dify-delivery-1"></script>
 </body>
 

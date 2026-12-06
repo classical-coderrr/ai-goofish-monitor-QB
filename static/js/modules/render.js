@@ -708,46 +708,6 @@ function setupSettingsTabs() {
     });
 }
 
-function setupModelTabs() {
-    const section = document.getElementById('model-management-section');
-    if (!section) return;
-
-    const tabContainer = section.querySelector('.settings-tabs');
-    const tabButtons = Array.from(section.querySelectorAll('.settings-tab'));
-    const panels = Array.from(section.querySelectorAll('.settings-tab-panel'));
-    if (!tabContainer || tabButtons.length === 0 || panels.length === 0) return;
-
-    const activateTab = (tabId) => {
-        tabButtons.forEach((button) => {
-            const isActive = button.dataset.tab === tabId;
-            button.classList.toggle('active', isActive);
-            button.setAttribute('aria-selected', isActive ? 'true' : 'false');
-            button.tabIndex = isActive ? 0 : -1;
-        });
-
-        panels.forEach((panel) => {
-            const isActive = panel.dataset.tab === tabId;
-            panel.classList.toggle('active', isActive);
-            panel.hidden = !isActive;
-        });
-
-        if (tabId === 'settings-tab-bayes' && typeof window.ensureBayesManagerInitialized === 'function') {
-            window.ensureBayesManagerInitialized();
-        }
-    };
-
-    const defaultTab = tabButtons.find((button) => button.classList.contains('active')) || tabButtons[0];
-    if (defaultTab?.dataset.tab) {
-        activateTab(defaultTab.dataset.tab);
-    }
-
-    tabContainer.addEventListener('click', (event) => {
-        const target = event.target.closest('.settings-tab');
-        if (!target) return;
-        activateTab(target.dataset.tab);
-    });
-}
-
 
 function renderAISettings(settings) {
     if (!settings) return '<p>无法加载AI设置。</p>';
@@ -1195,13 +1155,6 @@ function renderResultsGrid(data) {
         };
 
         const normalizeText = (value) => (typeof value === 'string' ? value.trim() : '');
-        const describeCategoryScore = (score) => {
-            if (typeof score !== 'number') return '';
-            if (score >= 0.9) return '单一品类';
-            if (score >= 0.7) return '2-3类';
-            if (score > 0) return '多品类';
-            return '';
-        };
 
         const buildSellerProfileHtml = () => {
             const sellerType = ai?.criteria_analysis?.seller_type || {};
@@ -1223,9 +1176,6 @@ function renderResultsGrid(data) {
             if (sellerCreditLevel) lines.push(`信用等级: ${sellerCreditLevel}`);
             if (onSale) lines.push(`在售/已售: ${onSale}`);
 
-            const categoryScore = item?.ml_precalc?.bayes?.features?.category_score;
-            const categoryText = describeCategoryScore(categoryScore);
-            if (categoryText) lines.push(`品类集中度: ${categoryText}`);
 
             const displayLines = lines.filter(Boolean).slice(0, 5);
             if (!displayLines.length) return '';
@@ -1261,7 +1211,6 @@ function renderResultsGrid(data) {
             ai_analysis: {
                 recommendation_level: ai.recommendation_level,
                 confidence_score: ai.confidence_score,
-                recommendation_score_v2: ai.recommendation_score_v2,
                 is_recommended: ai.is_recommended,
                 reason: ai.reason,
                 risk_tags: ai.risk_tags,
@@ -1274,54 +1223,6 @@ function renderResultsGrid(data) {
             AI标准: item.AI标准
         };
 
-        // 反馈闭环使用的标准化商品数据（兼容 feature_extractor）
-        const parseNumericFromText = (value) => {
-            const text = String(value || '').replace(/[,，￥元\s]/g, '');
-            const matched = text.match(/-?\d+(\.\d+)?/);
-            if (!matched) return 0;
-            const num = Number(matched[0]);
-            return Number.isFinite(num) ? num : 0;
-        };
-
-        const parseRateFromText = (value) => {
-            const text = String(value || '').trim();
-            if (!text) return 0;
-            const matched = text.match(/(\d+(\.\d+)?)/);
-            if (!matched) return 0;
-            const num = Number(matched[1]);
-            if (!Number.isFinite(num)) return 0;
-            return text.includes('%') ? num / 100 : num;
-        };
-
-        const parseSoldCountFromText = (value) => {
-            const text = String(value || '');
-            const matched = text.match(/已售[^\d]*(\d+)/);
-            if (matched) return Number(matched[1]);
-            return parseNumericFromText(text);
-        };
-
-        const feedbackProfileVersion = String(
-            item?.ml_precalc?.bayes?.profile
-            || item?.ml_precalc?.bayes?.version
-            || item?.bayes_profile
-            || 'bayes_v1'
-        ).trim() || 'bayes_v1';
-
-        const feedbackPayload = {
-            title: String(info.商品标题 || ''),
-            description: String(info.商品描述 || info.商品标题 || ''),
-            price: parseNumericFromText(info.当前售价),
-            original_price: parseNumericFromText(info.原价 || info.当前售价),
-            images: Array.isArray(info.商品图片列表) ? info.商品图片列表 : [],
-            publish_time: String(info.发布时间 || ''),
-            seller: {
-                credit: String(seller.卖家信用等级 || seller.卖家芝麻信用 || ''),
-                good_rate: parseRateFromText(seller.作为卖家的好评率),
-                trade_count: parseSoldCountFromText(seller['在售/已售商品数']),
-                sold_count: parseSoldCountFromText(seller['在售/已售商品数']),
-            },
-            profile_version: feedbackProfileVersion,
-        };
 
         // 从商品链接中提取商品ID
         const itemId = String(
@@ -1332,23 +1233,9 @@ function renderResultsGrid(data) {
             || ''
         );
         const checkedAttr = selectedIds.has(itemId) ? 'checked' : '';
-        const rawFeedbackStatus = String(item.feedback_status || '').trim().toLowerCase();
-        const feedbackStatus = rawFeedbackStatus === 'trusted' || rawFeedbackStatus === 'untrusted'
-            ? rawFeedbackStatus
-            : '';
-        const trustedActiveClass = feedbackStatus === 'trusted' ? 'is-active' : '';
-        const untrustedActiveClass = feedbackStatus === 'untrusted' ? 'is-active' : '';
-        const trustedButtonText = feedbackStatus === 'trusted' ? '已可信' : '可信';
-        const untrustedButtonText = feedbackStatus === 'untrusted' ? '已不可信' : '不可信';
-        const trustedIcon = feedbackStatus === 'trusted' ? '✅' : '👍';
-        const untrustedIcon = feedbackStatus === 'untrusted' ? '⛔' : '👎';
         return `
             <div class="result-card"
                 data-notification='${escapeHtml(JSON.stringify(notificationData))}'
-                data-feedback-payload='${escapeHtml(JSON.stringify(feedbackPayload))}'
-                data-feedback-keyword='${escapeHtml(String(item.搜索关键字 || ''))}'
-                data-feedback-profile='${escapeHtml(feedbackProfileVersion)}'
-                data-feedback-status='${escapeHtml(feedbackStatus)}'
                 data-item-id='${escapeHtml(itemId)}'>
             <label class="result-select-box" title="选择此商品">
                 <input type="checkbox" class="result-select-checkbox" data-item-id="${escapeHtml(itemId)}" ${checkedAttr}>
@@ -1357,10 +1244,6 @@ function renderResultsGrid(data) {
             <button class="delete-card-btn" title="删除此商品"></button>
                 <div class="card-image">
                     <a href="${escapeHtml(info.商品链接) || '#'}" target="_blank"><img src="${escapeHtml(imageUrl)}" alt="${escapeHtml(info.商品标题) || '商品图片'}" loading="lazy" onerror="this.onerror=null; this.src='data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjAwIiBoZWlnaHQ9IjIwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWxsPSIjZGRkIi8+PHRleHQgeD0iNTAlIiB5PSI1MCUiIGZvbnQtZmFtaWx5PSJBcmlhbCIgZm9udC1zaXplPSIxOCIgZmlsbD0iIzk5OSIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZHk9Ii4zZW0iPuWbvueJhzwvdGV4dD48L3N2Zz4=';"></a>
-                    <div class="card-image-overlay">
-                        <button type="button" class="overlay-fb-btn overlay-trusted-btn ${trustedActiveClass}" data-feedback-type="trusted" title="标记为可信样本"><span class="fb-icon">${trustedIcon}</span><span class="fb-text">${trustedButtonText}</span></button>
-                        <button type="button" class="overlay-fb-btn overlay-untrusted-btn ${untrustedActiveClass}" data-feedback-type="untrusted" title="标记为不可信样本"><span class="fb-icon">${untrustedIcon}</span><span class="fb-text">${untrustedButtonText}</span></button>
-                    </div>
                 </div>
                 <div class="card-content">
                 <h3 class="card-title"><a href="${escapeHtml(info.商品链接) || '#'}" target="_blank" title="${escapeHtml(info.商品标题) || ''}">${highlightKeyword(escapeHtml(info.商品标题), manualKeyword) || '无标题'}</a></h3>
@@ -1389,44 +1272,6 @@ function renderResultsGrid(data) {
                     <div class="card-ai-summary ${recommendationClass}">
                         ${(() => {
                 if (info._dify_workflow) return '';
-                // 新版推荐度系统 (v2) - 优先使用
-                const recScoreV2 = ai.recommendation_score_v2;
-                if (recScoreV2 && typeof recScoreV2.recommendation_score === 'number') {
-                    const finalScore = recScoreV2.recommendation_score;
-                    const bayesianScore = recScoreV2.bayesian?.score ? (recScoreV2.bayesian.score * 100).toFixed(1) : 'N/A';
-                    const visualScore = recScoreV2.visual_ai?.score ? (recScoreV2.visual_ai.score * 100).toFixed(1) : 'N/A';
-                    const aiScore = recScoreV2.fusion?.ai_score ? recScoreV2.fusion.ai_score.toFixed(1) : 'N/A';
-
-                    // 根据分数确定徽章样式
-                    let scoreBadgeClass = 'score-badge-low';
-                    if (finalScore >= 80) scoreBadgeClass = 'score-badge-high';
-                    else if (finalScore >= 60) scoreBadgeClass = 'score-badge-medium';
-
-                    const detailTooltip = `点击查看详细评分分解`;
-
-                    // 准备详细数据用于模态框
-                    const detailData = JSON.stringify({
-                        finalScore: finalScore.toFixed(1),
-                        bayesian: bayesianScore,
-                        visual: visualScore,
-                        ai: aiScore,
-                        fusion: recScoreV2.fusion,
-                        bayesianDetails: recScoreV2.bayesian,
-                        visualDetails: recScoreV2.visual_ai
-                    });
-
-                    return `
-                                    <strong>
-                                        AI建议: ${escapeHtml(levelText || (isRecommended ? '推荐' : '不推荐'))} | 
-                                        推荐度: <span class="recommendation-score ${scoreBadgeClass} clickable-score" 
-                                                     title="${detailTooltip}" 
-                                                     data-score-detail='${escapeHtml(detailData)}'
-                                                     onclick="window.showScoreDetailModal(this)">${finalScore.toFixed(1)}分</span>
-                                    </strong>
-                                `;
-                }
-
-                // 降级到旧版置信度显示
                 return `<strong>AI建议: ${escapeHtml(recommendationText)}</strong>`;
             })()}
                         ${info._dify_workflow ? '' : `<p title="${escapeHtml(ai.reason) || ''}">原因: ${highlightKeyword(escapeHtml(ai.reason), manualKeyword) || '无分析'}</p>`}
@@ -1479,7 +1324,6 @@ function renderTasksTable(tasks) {
                     <th>高级筛选</th>
                     <th>最大页数</th>
                     <th>AI 标准</th>
-                    <th>定时规则</th>
                     <th>操作</th>
                 </tr>
             </thead>`;
@@ -1503,13 +1347,7 @@ function renderTasksTable(tasks) {
                 .replace(/^prompts\/(.*?)_criteria\.txt$/i, '$1') // 处理旧路径
                 .replace(/_criteria$/i, '') // 处理不带.txt的情况
                 .replace(/^requirement\/(.*?)_requirement\.txt$/i, '$1_requirement'); // 处理"requirement/名称_requirement.txt"路径，只显示"名称_requirement"
-            const hasAIStandard = !(criteriaBtnText.toLowerCase().endsWith('requirement') || criteriaBtnText.toLowerCase().endsWith('_requirement'));
-            const hasCron = task.cron && task.cron.trim() !== '';
-            const isEnabled = task.enabled === true;
-
-            if (hasAIStandard && hasCron && isEnabled) {
-                statusBadge = `<span class="status-badge status-scheduled" style="background-color: #ffc107; color: #000;">定时中</span>`;
-            } else if (criteriaBtnText.toLowerCase().endsWith('requirement') || criteriaBtnText.toLowerCase().endsWith('_requirement')) {
+            if (criteriaBtnText.toLowerCase().endsWith('requirement')) {
                 statusBadge = `<span class="status-badge status-waiting" style="background-color: #007bff;">待生成标准</span>`;
             } else {
                 statusBadge = `<span class="status-badge status-stopped">已停止</span>`;
@@ -1703,7 +1541,6 @@ function renderTasksTable(tasks) {
                             </div>
                         </div>
                         <div class="task-row"><span>最大页数</span><span>${task.max_pages || 3}</span></div>
-                        <div class="task-row"><span>定时</span><span>${task.cron || '未设置'}</span></div>
                     </div>
                     <div class="task-card-actions">
                         ${actionButton}
@@ -1872,12 +1709,6 @@ ${isGeneratingAI ? `
                                 <button class="refresh-criteria success-btn" title="新生成AI标准" data-task-id="${task.id}" ${isEditDisabled ? 'disabled style="background-color: #ccc; cursor: not-allowed;"' : ''}>待生成</button>
                             `}
                         `}
-                    </div>
-                </td>
-                <td style="text-align: center;">
-                    <div class="editable-cell" data-task-id="${task.id}" data-field="cron" ${isEditDisabled ? 'style="pointer-events: none; opacity: 0.7;"' : ''}>
-                        <span class="editable-display">${task.cron || '未设置'}</span>
-                        <input type="text" class="editable-input" value="${task.cron || ''}" placeholder="分 时 日 月 周" style="display:none; width:100px;">
                     </div>
                 </td>
                 <td style="text-align: center;">

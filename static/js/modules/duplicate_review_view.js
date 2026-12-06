@@ -299,7 +299,7 @@ async function initializeDuplicateReviewView() {
     $('#duplicate-apply').onclick = () => action(async () => {
         if (!preview) throw new Error('请先预览任务影响。');
         const value = await request('/keywords/apply', {preview_id: preview.id});
-        $('#duplicate-task-preview-result').textContent = (value.results || []).map(row => `${row.name}：${row.message}`).join('\n') + (value.message || '') + (value.scheduler_message || '');
+        $('#duplicate-task-preview-result').textContent = (value.results || []).map(row => `${row.name}：${row.message}`).join('\n') + (value.message || '');
         $('#duplicate-apply').hidden = true; preview = null; message('应用结果已显示，请核查跳过或失败的任务。');
     });
     async function exportFile(kind) {

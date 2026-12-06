@@ -80,8 +80,8 @@ _SOURCE_ENTRYPOINTS = (
     "scripts/portable/python-bootstrap.py",
     "License",
 )
-_HEAD_DEFAULTS = ("prompts/base_prompt.txt", "prompts/bayes/bayes_v1.json")
-_GUIDES = ("prompts/guide/bayes_guide.md", "prompts/guide/weight_framework_guide.md")
+_HEAD_DEFAULTS = ("prompts/base_prompt.txt",)
+_GUIDES = ("prompts/guide/weight_framework_guide.md",)
 
 
 class BundleError(RuntimeError):
@@ -303,7 +303,7 @@ def _source_files(source_root: Path) -> list[PlannedFile]:
         content = _git_head_blob(relative)
         planned.append(PlannedFile(None, "defaults/" + relative, len(content), hashlib.sha256(content).hexdigest(), head_blob=relative))
     seed_manifest = {"format_version":1, "files":[
-        {"path":item.destination.removeprefix("defaults/"), "kind":"bayes" if item.destination.endswith(".json") else "prompt",
+        {"path":item.destination.removeprefix("defaults/"), "kind":"prompt",
          "size":item.size,"sha256":item.sha256} for item in planned if item.head_blob is not None
     ]}
     manifest_bytes = (json.dumps(seed_manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\n").encode("utf-8")

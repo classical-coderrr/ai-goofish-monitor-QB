@@ -1,6 +1,7 @@
 """清洗链路离线验收，全部业务数据隔离，不调用 AI 或真实平台。"""
 
 import asyncio
+import ast
 import copy
 import json
 import uuid
@@ -406,19 +407,28 @@ def test_zero_threshold_task_scope_and_missing_profit(local):
     assert "缺少有效利润" in report["items"][1]["reason"]
 
 
-def test_monitor_schedule_reload_keeps_unrelated_jobs(local, monkeypatch):
-    from src.web import scheduler as monitor
+def test_report_schedule_reload_never_enqueues_legacy_monitor_tasks(local):
+    storage, _, _ = local
+    storage.save_task({"task_name": "旧定时监控", "keyword": "测试", "cron": "0 8 * * *"})
+    source = Path(api.__file__).with_name("main.py")
+    entry = next(node for node in ast.parse(source.read_text(encoding="utf-8")).body
+                 if isinstance(node, ast.AsyncFunctionDef) and node.name == "_ensure_scheduler_started")
 
     async def scenario():
         scheduler = AsyncIOScheduler()
         scheduler.add_job(lambda: None, "interval", hours=1, id="unrelated_job")
-        scheduler.add_job(lambda: None, "interval", hours=1, id="task_old")
         settings = cleaning.DeliverySettings(mode="scheduled", feishu=cleaning.FeishuSettings(enabled=True, app_id="app", app_secret="secret", receive_id="chat"))
         reports.save_delivery("local_admin", settings)
-        monkeypatch.setattr(monitor, "is_multi_user_mode", lambda: False)
-        monkeypatch.setattr(monitor, "_load_local_tasks_for_scheduler", AsyncMock(return_value=[]))
-        await monitor.reload_scheduler_jobs(scheduler, {}, AsyncMock())
-        ids = [job.id for job in scheduler.get_jobs()]
-        assert "unrelated_job" in ids and "task_old" not in ids
-        assert any(value.startswith(schedule.PREFIX) for value in ids)
+        namespace = {"PORTABLE_MODE": False, "scheduler": scheduler, "scheduler_start_lock": asyncio.Lock(),
+                     "reload_result_cleaning_jobs": schedule.reload_jobs, "logger": Mock()}
+        exec(compile(ast.Module(body=[entry], type_ignores=[]), str(source), "exec"), namespace)
+        try:
+            await namespace["_ensure_scheduler_started"]("test")
+            ids = [job.id for job in scheduler.get_jobs()]
+            assert "unrelated_job" in ids
+            assert all(value == "unrelated_job" or value.startswith(schedule.PREFIX) for value in ids)
+            assert any(value.startswith(schedule.PREFIX) for value in ids)
+        finally:
+            if scheduler.running:
+                scheduler.shutdown()
     asyncio.run(scenario())

@@ -353,15 +353,7 @@ class ApplyInput(Input):
 async def apply(payload: ApplyInput, user=Depends(get_current_user_required)):
     owner = owner_id(user)
     require_tasks(user)
-    result = await work(tasks.apply, owner, str(payload.preview_id))
-    if any(row["status"] == "applied" for row in result.get("results", [])):
-        try:
-            from src.web.task_manager import _refresh_local_scheduler
-            await _refresh_local_scheduler()
-        except Exception:
-            logger.exception("排除词已保存，但调度刷新失败")
-            result["scheduler_message"] = "排除词已保存，调度刷新失败，请查看日志"
-    return result
+    return await work(tasks.apply, owner, str(payload.preview_id))
 
 
 class ExportInput(Input):

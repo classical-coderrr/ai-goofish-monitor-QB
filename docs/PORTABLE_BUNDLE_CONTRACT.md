@@ -50,9 +50,7 @@ runtimeconfig、deps 和 native 文件一起放在 `launcher/`，避免 .NET 依
 程序只复制明确白名单：根入口 `collector.py`、`login.py`、`portable_*.py` 和
 `web_server.py`，`src/**/*.py`、`static/`（排除 `static/avatars/`）、`templates/`、
 `images/logo/` 与 `images/login-bg.png`。默认提示只从 Git HEAD blob 导出
-`prompts/base_prompt.txt` 和 `prompts/bayes/bayes_v1.json`，不用工作树的可能
-私有修改；指南固定为 `prompts/guide/bayes_guide.md` 与
-`prompts/guide/weight_framework_guide.md`。
+`prompts/base_prompt.txt`。指南固定为 `prompts/guide/weight_framework_guide.md`。
 
 构建和扫描核对第三方通知 inventory；尚有通知缺口时拒绝放行。
 扫描通过不等于已完成发行签名或来源认证。具体组件和包的验收记录见

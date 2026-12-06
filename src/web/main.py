@@ -22,8 +22,8 @@ from src.web.auth import (
     is_auth_required,
     get_current_user
 )
-from src.web.scheduler import _set_all_tasks_stopped_in_config, reload_scheduler_jobs
-from src.web.task_manager import router as task_router, update_task_running_status
+from src.result_cleaning_scheduler import reload_jobs as reload_result_cleaning_jobs
+from src.web.task_manager import _set_all_tasks_stopped_in_config, router as task_router
 from src.web.log_manager import router as log_router
 from src.web.result_manager import router as result_router
 from src.web.article_recognition import router as recognition_router, startup_recognition, shutdown_recognition
@@ -31,7 +31,6 @@ from src.web.settings_manager import router as settings_router
 from src.web.notification_manager_v2 import router as notification_router
 from src.web.ai_manager import router as ai_router
 from src.web.account_manager import router as account_router
-from src.web.bayes_api import router as bayes_router
 from src.web.mendao_query import router as mendao_query_router
 from src.web.dewu_comparison import router as comparison_router
 from src.web.result_cleaning import router as result_cleaning_router
@@ -94,7 +93,10 @@ async def _ensure_scheduler_started(reason: str, username: str = "") -> None:
                 return
         if scheduler.running:
             return
-        await reload_scheduler_jobs(scheduler, fetcher_processes, update_task_running_status)
+        try:
+            await reload_result_cleaning_jobs(scheduler)
+        except Exception as exc:
+            logger.error("加载清洗报表定时发送失败", extra={"error_type": type(exc).__name__})
         scheduler.start()
         logger.info(
             "调度器已启动",
@@ -548,7 +550,6 @@ app.include_router(settings_router)
 app.include_router(notification_router)
 app.include_router(ai_router)
 app.include_router(account_router)
-app.include_router(bayes_router)
 app.include_router(mendao_query_router)
 app.include_router(comparison_router)
 app.include_router(result_cleaning_router)

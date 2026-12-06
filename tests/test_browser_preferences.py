@@ -220,14 +220,13 @@ def test_portable_environment_retains_task_preference(monkeypatch, tmp_path):
     assert parent == {prefs.RUNTIME_KEY: 'false', 'GOOFISH_OWNER_ID': '合成用户'}
 
 
-@pytest.mark.parametrize('scheduled', [False, True])
 @pytest.mark.parametrize('read_failure', [False, True])
-def test_both_actual_launch_functions_inject_current_owner_in_real_child(store, monkeypatch, scheduled, read_failure):
+def test_manual_launch_injects_current_owner_in_real_child(store, monkeypatch, read_failure):
     from unittest.mock import AsyncMock
     from src.dify_mardi import integration
     monkeypatch.setattr(integration, 'prepare', AsyncMock(return_value=None))
-    source = Path('src/web/scheduler.py' if scheduled else 'src/web/task_manager.py')
-    name = 'run_single_task' if scheduled else 'start_task_process'
+    source = Path('src/web/task_manager.py')
+    name = 'start_task_process'
     function = next(node for node in ast.parse(source.read_text(encoding='utf-8')).body
                     if isinstance(node, ast.AsyncFunctionDef) and node.name == name)
     store.records['a']['extra_config'][prefs.KEY] = True
@@ -265,9 +264,7 @@ def test_both_actual_launch_functions_inject_current_owner_in_real_child(store, 
         processes = {}
         for owner in ('a', 'b'):
             args = [owner, '窗口合成任务', processes]
-            if scheduled:
-                args.append(status)
-            if read_failure and not scheduled:
+            if read_failure:
                 with pytest.raises(HTTPException, match='读取浏览器窗口设置失败'):
                     await namespace[name](*args, owner_id=owner)
             else:

@@ -6,7 +6,7 @@ from functools import wraps
 from typing import Optional
 from urllib.parse import quote, unquote, urlparse
 from fastapi import APIRouter, HTTPException, Depends
-from src.web.models import NotificationSettings, GenericSettings, BrowserSettings, NewPromptRequest, PromptUpdate, LoginStateUpdate, BayesUpdate
+from src.web.models import NotificationSettings, GenericSettings, BrowserSettings, PromptUpdate, LoginStateUpdate
 from src.config import (
     get_env_value,
     get_bool_env_value,
@@ -27,7 +27,7 @@ from src.portable.app_paths import (
     portable_worker_command,
     portable_worker_environment,
 )
-from src.user_file_store import get_shared_path, list_scoped_files, resolve_scoped_path
+from src.user_file_store import list_scoped_files, resolve_scoped_path
 from src.file_safety import UnsafeFilePathError, validate_filename
 from src.web.ai_health import get_ai_health_snapshot, invalidate_ai_health_snapshot
 from src.web.auth import require_auth, check_permission, has_category, get_user_management_level
@@ -163,12 +163,6 @@ def _reset_storage_runtime_caches():
         logger.warning(f"[数据库模式] 重置存储单例失败: {exc}")
 
     try:
-        from src.feedback.sample_manager import clear_sample_manager_cache
-        clear_sample_manager_cache()
-    except Exception as exc:
-        logger.warning(f"[数据库模式] 清理反馈样本管理器缓存失败: {exc}")
-
-    try:
         from src.web.session_manager import reset_session_manager
         reset_session_manager()
     except Exception as exc:
@@ -283,18 +277,6 @@ def _resolve_owner_for_scoped_files(user: dict) -> Optional[str]:
     if STORAGE_BACKEND() != "postgres":
         return None
     return _resolve_current_user_id(user)
-
-
-def _normalize_bayes_version(value: str) -> str:
-    """标准化 Bayes 版本名称（不含 .json 后缀）。"""
-    text = str(value or "").strip()
-    if text.endswith(".json"):
-        text = text[:-5]
-    if not text:
-        raise HTTPException(status_code=400, detail="无效的 Bayes 版本名。")
-    if any(token in text for token in ("/", "\\", ":", "\x00")):
-        raise HTTPException(status_code=400, detail="无效的 Bayes 版本名。")
-    return text
 
 
 def _build_ai_settings_from_user_api_config(user_api_config: dict) -> dict:
@@ -564,7 +546,7 @@ async def get_system_status(user: dict = Depends(_require_settings_admin)):
 @router.get("/api/prompts")
 @_file_api_errors
 async def list_prompts(user: dict = Depends(_require_ai_or_tasks_access)):
-    """列出 Prompt 模板文件名。"""
+    """列出任务可选用的 Prompt 模板。"""
     owner_id = _resolve_owner_for_scoped_files(user)
     if STORAGE_BACKEND() == "postgres":
         storage = get_storage()
@@ -576,40 +558,6 @@ async def list_prompts(user: dict = Depends(_require_ai_or_tasks_access)):
         }
         return sorted(name for name in names if name)
     return list_scoped_files("prompts", owner_id=owner_id, include_shared=True)
-
-
-@router.post("/api/prompts")
-@_file_api_errors
-async def create_new_prompt(new_prompt: NewPromptRequest, user: dict = Depends(_require_ai_access)):
-    """创建一个新的 prompt 文件。"""
-    safe_filename = _validate_safe_filename(new_prompt.filename, required_ext=".txt")
-    owner_id = _resolve_owner_for_scoped_files(user)
-    if STORAGE_BACKEND() == "postgres":
-        storage = get_storage()
-        existing = storage.get_prompt_template(safe_filename, owner_id=owner_id)
-        if existing:
-            raise HTTPException(status_code=400, detail="该文件名已存在。")
-        storage.save_prompt_template(
-            {
-                "name": safe_filename,
-                "content": new_prompt.content,
-                "is_default": safe_filename == "base_prompt.txt",
-            },
-            owner_id=owner_id,
-        )
-        return {"message": f"Prompt 文件 '{safe_filename}' 创建成功。"}
-
-    existing_path = resolve_scoped_path("prompts", safe_filename, owner_id=owner_id, for_write=False)
-    if existing_path.exists():
-        raise HTTPException(status_code=400, detail="该文件名已存在。")
-
-    try:
-        filepath = resolve_scoped_path("prompts", safe_filename, owner_id=owner_id, for_write=True)
-        async with aiofiles.open(str(filepath), 'w', encoding='utf-8') as f:
-            await f.write(new_prompt.content)
-        return {"message": f"Prompt 文件 '{safe_filename}' 创建成功。"}
-    except Exception as e:
-        raise _file_operation_error(e) from None
 
 
 @router.get("/api/prompts/{filename}")
@@ -712,306 +660,6 @@ async def update_criteria_content(filename: str, prompt_update: PromptUpdate, us
         async with aiofiles.open(str(write_path), 'w', encoding='utf-8') as f:
             await f.write(prompt_update.content)
         return {"message": f"Criteria 文件 '{safe_filename}' 更新成功。"}
-    except Exception as e:
-        raise _file_operation_error(e) from None
-
-
-@router.put("/api/prompts/{filename}")
-@_file_api_errors
-async def update_prompt_content(filename: str, prompt_update: PromptUpdate, user: dict = Depends(_require_ai_access)):
-    """更新指定 prompt 文件的内容。"""
-    safe_filename = _validate_safe_filename(filename, required_ext=".txt")
-    owner_id = _resolve_owner_for_scoped_files(user)
-    if STORAGE_BACKEND() == "postgres":
-        storage = get_storage()
-        existing = storage.get_prompt_template(safe_filename, owner_id=owner_id)
-        if not existing:
-            raise HTTPException(status_code=404, detail="Prompt 文件未找到。")
-        storage.save_prompt_template(
-            {
-                "name": safe_filename,
-                "content": prompt_update.content,
-                "is_default": bool(existing.get("is_default", safe_filename == "base_prompt.txt")),
-            },
-            owner_id=owner_id,
-        )
-        return {"message": f"Prompt 文件 '{safe_filename}' 更新成功。"}
-
-    read_path = resolve_scoped_path("prompts", safe_filename, owner_id=owner_id, for_write=False)
-
-    if not read_path.exists():
-        raise HTTPException(status_code=404, detail="Prompt 文件未找到。")
-
-    try:
-        write_path = resolve_scoped_path(
-            "prompts",
-            safe_filename,
-            owner_id=owner_id,
-            for_write=True,
-        )
-        async with aiofiles.open(str(write_path), 'w', encoding='utf-8') as f:
-            await f.write(prompt_update.content)
-        return {"message": f"Prompt 文件 '{safe_filename}' 更新成功。"}
-    except Exception as e:
-        raise _file_operation_error(e) from None
-
-
-@router.get("/api/bayes")
-@_file_api_errors
-async def list_bayes_profiles(user: dict = Depends(_require_ai_or_tasks_access)):
-    """列出 Bayes 配置文件名。"""
-    owner_id = _resolve_owner_for_scoped_files(user)
-    if STORAGE_BACKEND() == "postgres":
-        try:
-            storage = get_storage()
-            profiles = storage.list_bayes_profiles(owner_id=owner_id, include_system=True)
-            versions = {
-                str(item.get("version") or "").strip()
-                for item in profiles
-                if str(item.get("version") or "").strip()
-            }
-            if versions:
-                return sorted(f"{version}.json" for version in versions)
-        except Exception as e:
-            logger.warning(
-                "数据库读取 Bayes 列表失败，回退文件扫描",
-                extra={"event": "settings_bayes_list_db_failed", "owner_id": owner_id},
-                exc_info=e
-            )
-    return list_scoped_files("bayes", owner_id=owner_id, include_shared=True)
-
-
-@router.post("/api/bayes")
-@_file_api_errors
-async def create_bayes_profile(new_profile: NewPromptRequest, user: dict = Depends(_require_ai_access)):
-    """创建一个新的 Bayes 参数文件。"""
-    safe_filename = _validate_safe_filename(new_profile.filename, required_ext=".json")
-    owner_id = _resolve_owner_for_scoped_files(user)
-    if STORAGE_BACKEND() == "postgres":
-        normalized_version = _normalize_bayes_version(safe_filename)
-        storage = get_storage()
-        existing = storage.get_bayes_profile(normalized_version, owner_id=owner_id)
-        if existing:
-            raise HTTPException(status_code=400, detail="该文件名已存在。")
-        try:
-            payload = json.loads(new_profile.content or "{}")
-        except json.JSONDecodeError as exc:
-            raise HTTPException(status_code=400, detail=f"Bayes 配置 JSON 格式错误: {exc}") from exc
-        if not isinstance(payload, dict):
-            raise HTTPException(status_code=400, detail="Bayes 配置必须是 JSON 对象。")
-        payload["version"] = normalized_version
-        storage.save_bayes_profile(payload, owner_id=owner_id)
-        return {"message": f"Bayes 文件 '{safe_filename}' 创建成功。"}
-
-    existing_path = resolve_scoped_path("bayes", safe_filename, owner_id=owner_id, for_write=False)
-    if existing_path.exists():
-        raise HTTPException(status_code=400, detail="该文件名已存在。")
-
-    try:
-        filepath = resolve_scoped_path("bayes", safe_filename, owner_id=owner_id, for_write=True)
-        async with aiofiles.open(str(filepath), 'w', encoding='utf-8') as f:
-            await f.write(new_profile.content)
-        return {"message": f"Bayes 文件 '{safe_filename}' 创建成功。"}
-    except Exception as e:
-        raise _file_operation_error(e) from None
-
-
-@router.get("/api/bayes/{filename}")
-@_file_api_errors
-async def get_bayes_profile(filename: str, user: dict = Depends(_require_ai_or_tasks_access)):
-    """获取指定 Bayes 参数文件的内容。"""
-    safe_filename = _validate_safe_filename(filename, required_ext=".json")
-    owner_id = _resolve_owner_for_scoped_files(user)
-    if STORAGE_BACKEND() == "postgres":
-        normalized_version = _normalize_bayes_version(safe_filename)
-        try:
-            storage = get_storage()
-            profile = storage.get_bayes_profile(normalized_version, owner_id=owner_id)
-            if profile:
-                return {
-                    "filename": safe_filename,
-                    "content": json.dumps(profile, ensure_ascii=False, indent=2),
-                }
-        except Exception as e:
-            logger.warning(
-                "数据库读取 Bayes 内容失败，回退文件读取",
-                extra={"event": "settings_bayes_get_db_failed", "owner_id": owner_id, "bayes_filename": safe_filename},
-                exc_info=e
-            )
-
-    filepath = resolve_scoped_path("bayes", safe_filename, owner_id=owner_id, for_write=False)
-    if not filepath.exists():
-        raise HTTPException(status_code=404, detail="Bayes 文件未找到。")
-
-    async with aiofiles.open(str(filepath), 'r', encoding='utf-8') as f:
-        content = await f.read()
-    return {"filename": safe_filename, "content": content}
-
-
-@router.put("/api/bayes/{filename}")
-@_file_api_errors
-async def update_bayes_profile(filename: str, bayes_update: BayesUpdate, user: dict = Depends(_require_ai_access)):
-    """更新指定 Bayes 参数文件的内容。"""
-    safe_filename = _validate_safe_filename(filename, required_ext=".json")
-    owner_id = _resolve_owner_for_scoped_files(user)
-    if STORAGE_BACKEND() == "postgres":
-        normalized_version = _normalize_bayes_version(safe_filename)
-        storage = get_storage()
-        existing = storage.get_bayes_profile(normalized_version, owner_id=owner_id)
-        if not existing:
-            raise HTTPException(status_code=404, detail="Bayes 文件未找到。")
-        try:
-            payload = json.loads(bayes_update.content or "{}")
-        except json.JSONDecodeError as exc:
-            raise HTTPException(status_code=400, detail=f"Bayes 配置 JSON 格式错误: {exc}") from exc
-        if not isinstance(payload, dict):
-            raise HTTPException(status_code=400, detail="Bayes 配置必须是 JSON 对象。")
-        payload["version"] = normalized_version
-        storage.save_bayes_profile(payload, owner_id=owner_id)
-        return {"message": f"Bayes 文件 '{safe_filename}' 更新成功。"}
-
-    read_path = resolve_scoped_path("bayes", safe_filename, owner_id=owner_id, for_write=False)
-    if not read_path.exists():
-        raise HTTPException(status_code=404, detail="Bayes 文件未找到。")
-
-    try:
-        write_path = resolve_scoped_path(
-            "bayes",
-            safe_filename,
-            owner_id=owner_id,
-            for_write=True,
-        )
-        async with aiofiles.open(str(write_path), 'w', encoding='utf-8') as f:
-            await f.write(bayes_update.content)
-        return {"message": f"Bayes 文件 '{safe_filename}' 更新成功。"}
-    except Exception as e:
-        raise _file_operation_error(e) from None
-
-
-@router.delete("/api/bayes/{filename}")
-@_file_api_errors
-async def delete_bayes_profile(filename: str, user: dict = Depends(_require_ai_access)):
-    """删除指定的 Bayes 参数文件。"""
-    safe_filename = _validate_safe_filename(filename, required_ext=".json")
-    owner_id = _resolve_owner_for_scoped_files(user)
-    if STORAGE_BACKEND() == "postgres":
-        normalized_version = _normalize_bayes_version(safe_filename)
-        storage = get_storage()
-        if owner_id:
-            deleted = storage.delete_bayes_profile(normalized_version, owner_id=owner_id)
-            if deleted:
-                if storage.get_bayes_profile(normalized_version, owner_id=owner_id):
-                    return {"message": f"Bayes 文件 '{safe_filename}' 的个人副本已删除（系统共享模板仍保留）。"}
-                return {"message": f"Bayes 文件 '{safe_filename}' 删除成功。"}
-            if storage.get_bayes_profile(normalized_version, owner_id=owner_id):
-                raise HTTPException(status_code=400, detail="该 Bayes 文件为系统共享模板，当前账号不能直接删除。")
-            raise HTTPException(status_code=404, detail="Bayes 文件未找到。")
-
-        all_profiles = storage.list_bayes_profiles(owner_id=None, include_system=True)
-        all_versions = {
-            str(item.get("version") or "").strip()
-            for item in all_profiles
-            if str(item.get("version") or "").strip()
-        }
-        if normalized_version in all_versions and len(all_versions) <= 1:
-            raise HTTPException(status_code=400, detail="至少保留一个 Bayes 配置版本")
-
-        deleted = storage.delete_bayes_profile(normalized_version, owner_id=None)
-        if not deleted:
-            raise HTTPException(status_code=404, detail="Bayes 文件未找到。")
-        return {"message": f"Bayes 文件 '{safe_filename}' 删除成功。"}
-
-    if owner_id:
-        # 多用户模式：仅允许删除当前用户私有覆盖文件，不允许删除系统共享模板
-        user_path = resolve_scoped_path("bayes", safe_filename, owner_id=owner_id, for_write=True)
-        shared_path = resolve_scoped_path("bayes", safe_filename, owner_id=None, for_write=False)
-        if user_path.exists():
-            try:
-                os.remove(str(user_path))
-                if shared_path.exists():
-                    return {"message": f"Bayes 文件 '{safe_filename}' 的个人副本已删除（系统共享模板仍保留）。"}
-                return {"message": f"Bayes 文件 '{safe_filename}' 删除成功。"}
-            except Exception as e:
-                raise _file_operation_error(e) from None
-        if shared_path.exists():
-            raise HTTPException(status_code=400, detail="该 Bayes 文件为系统共享模板，当前账号不能直接删除。")
-        raise HTTPException(status_code=404, detail="Bayes 文件未找到。")
-
-    filepath = get_shared_path("bayes", safe_filename)
-    if not filepath.exists():
-        if resolve_scoped_path("bayes", safe_filename, owner_id=None, for_write=False).exists():
-            raise HTTPException(status_code=400, detail="内置默认模板不能删除，请创建可写副本。")
-        raise HTTPException(status_code=404, detail="Bayes 文件未找到。")
-    try:
-        os.remove(str(filepath))
-        return {"message": f"Bayes 文件 '{safe_filename}' 删除成功。"}
-    except Exception as e:
-        raise _file_operation_error(e) from None
-
-
-
-@router.get("/api/guides/bayes")
-async def get_bayes_guide(_user: dict = Depends(_require_ai_or_tasks_access)):
-    """??Bayes??????????"""
-    portable_paths = get_portable_runtime_paths()
-    guide_path = (
-        str(portable_paths.program_path("prompts", "guide", "bayes_guide.md"))
-        if portable_paths is not None
-        else os.path.join("prompts", "guide", "bayes_guide.md")
-    )
-    if not os.path.exists(guide_path):
-        raise HTTPException(status_code=404, detail="Bayes????????")
-    async with aiofiles.open(guide_path, 'r', encoding='utf-8') as f:
-        content = await f.read()
-    return {"filename": "bayes_guide.md", "content": content}
-
-@router.delete("/api/prompts/{filename}")
-@_file_api_errors
-async def delete_prompt(filename: str, user: dict = Depends(_require_ai_access)):
-    """删除指定的 prompt 文件。"""
-    safe_filename = _validate_safe_filename(filename, required_ext=".txt")
-    owner_id = _resolve_owner_for_scoped_files(user)
-    if STORAGE_BACKEND() == "postgres":
-        storage = get_storage()
-        if owner_id:
-            deleted = storage.delete_prompt_template(safe_filename, owner_id=owner_id)
-            if deleted:
-                if storage.get_prompt_template(safe_filename, owner_id=owner_id):
-                    return {"message": f"Prompt 文件 '{safe_filename}' 的个人副本已删除（系统共享模板仍保留）。"}
-                return {"message": f"Prompt 文件 '{safe_filename}' 删除成功。"}
-            if storage.get_prompt_template(safe_filename, owner_id=owner_id):
-                raise HTTPException(status_code=400, detail="该 Prompt 文件为系统共享模板，当前账号不能直接删除。")
-            raise HTTPException(status_code=404, detail="Prompt 文件未找到。")
-
-        deleted = storage.delete_prompt_template(safe_filename, owner_id=None)
-        if not deleted:
-            raise HTTPException(status_code=404, detail="Prompt 文件未找到。")
-        return {"message": f"Prompt 文件 '{safe_filename}' 删除成功。"}
-
-    if owner_id:
-        # 多用户模式：仅允许删除当前用户私有覆盖文件，不允许删除系统共享模板
-        user_path = resolve_scoped_path("prompts", safe_filename, owner_id=owner_id, for_write=True)
-        shared_path = resolve_scoped_path("prompts", safe_filename, owner_id=None, for_write=False)
-        if user_path.exists():
-            try:
-                os.remove(str(user_path))
-                if shared_path.exists():
-                    return {"message": f"Prompt 文件 '{safe_filename}' 的个人副本已删除（系统共享模板仍保留）。"}
-                return {"message": f"Prompt 文件 '{safe_filename}' 删除成功。"}
-            except Exception as e:
-                raise _file_operation_error(e) from None
-        if shared_path.exists():
-            raise HTTPException(status_code=400, detail="该 Prompt 文件为系统共享模板，当前账号不能直接删除。")
-        raise HTTPException(status_code=404, detail="Prompt 文件未找到。")
-
-    filepath = get_shared_path("prompts", safe_filename)
-    if not filepath.exists():
-        if resolve_scoped_path("prompts", safe_filename, owner_id=None, for_write=False).exists():
-            raise HTTPException(status_code=400, detail="内置默认模板不能删除，请创建可写副本。")
-        raise HTTPException(status_code=404, detail="Prompt 文件未找到。")
-    try:
-        os.remove(str(filepath))
-        return {"message": f"Prompt 文件 '{safe_filename}' 删除成功。"}
     except Exception as e:
         raise _file_operation_error(e) from None
 

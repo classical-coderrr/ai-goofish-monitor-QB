@@ -162,45 +162,30 @@ def _check_real_prompt_route_ownership(
         return response
 
     try:
+        storage.save_prompt_template({"name": private_name, "content": "用户甲模板"}, owner_id=first_owner)
+        storage.save_prompt_template({"name": shared_name, "content": "共享模板"}, owner_id=None)
         current_user[0] = None
-        status("POST", "/api/prompts", 401, json={"filename": private_name, "content": "blocked"})
+        status("GET", "/api/prompts", 401)
         current_user[0] = {"id": first_owner, "categories": []}
-        status("POST", "/api/prompts", 403, json={"filename": private_name, "content": "blocked"})
-        current_user[0] = {"id": first_owner, "categories": ["ai"]}
-        status("POST", "/api/prompts", 200, json={"filename": private_name, "content": "用户甲初版", "owner_id": second_owner})
-        assert status("GET", f"/api/prompts/{private_name}", 200).json()["content"] == "用户甲初版"
+        status("GET", f"/api/prompts/{private_name}", 403)
+        current_user[0] = {"id": first_owner, "categories": ["tasks"]}
+        assert status("GET", f"/api/prompts/{private_name}", 200).json()["content"] == "用户甲模板"
         assert private_name in status("GET", "/api/prompts", 200).json()
-        if _query(port, database, admin, password,
-                  "SELECT owner_id::text, content FROM public.prompt_templates WHERE name = %s",
-                  (private_name,)) != [(first_owner, "用户甲初版")]:
-            raise pg.SmokeFailure("real Prompt create ignored authenticated owner")
 
         current_user[0] = {"id": second_owner, "categories": ["ai"]}
         assert private_name not in status("GET", "/api/prompts", 200).json()
         status("GET", f"/api/prompts/{private_name}", 404)
-        status("PUT", f"/api/prompts/{private_name}", 404, json={"content": "越权改写"})
-        status("DELETE", f"/api/prompts/{private_name}", 404)
-        status("POST", "/api/prompts", 200, json={"filename": private_name, "content": "用户乙初版"})
-        assert status("GET", f"/api/prompts/{private_name}", 200).json()["content"] == "用户乙初版"
+        assert status("GET", f"/api/prompts/{shared_name}", 200).json()["content"] == "共享模板"
+        storage.save_prompt_template({"name": private_name, "content": "用户乙模板"}, owner_id=second_owner)
+        assert status("GET", f"/api/prompts/{private_name}", 200).json()["content"] == "用户乙模板"
 
         current_user[0] = {"id": first_owner, "categories": ["ai"]}
-        status("PUT", f"/api/prompts/{private_name}", 200, json={"content": "用户甲新版"})
-        assert status("GET", f"/api/prompts/{private_name}", 200).json()["content"] == "用户甲新版"
-        for name in ("CON.txt", "x.txt:stream", "../escape.txt"):
-            status("POST", "/api/prompts", 400, json={"filename": name, "content": "blocked"})
-        storage.save_prompt_template({"name": shared_name, "content": "共享只读"}, owner_id=None)
-        status("DELETE", f"/api/prompts/{shared_name}", 400)
-        assert status("GET", f"/api/prompts/{shared_name}", 200).json()["content"] == "共享只读"
-        status("DELETE", f"/api/prompts/{private_name}", 200)
-        status("GET", f"/api/prompts/{private_name}", 404)
-
-        current_user[0] = {"id": second_owner, "categories": ["ai"]}
-        assert status("GET", f"/api/prompts/{private_name}", 200).json()["content"] == "用户乙初版"
-        status("DELETE", f"/api/prompts/{private_name}", 200)
-        if _query(port, database, admin, password,
-                  "SELECT count(*) FROM public.prompt_templates WHERE name = %s",
-                  (private_name,)) != [(0,)]:
-            raise pg.SmokeFailure("real Prompt owner deletes left a private row")
+        status("POST", "/api/prompts", 405, json={"filename": private_name, "content": "修改"})
+        status("PUT", f"/api/prompts/{private_name}", 405, json={"content": "修改"})
+        status("DELETE", f"/api/prompts/{private_name}", 405)
+        assert status("GET", f"/api/prompts/{private_name}", 200).json()["content"] == "用户甲模板"
+        for name in ("CON.txt", "x.txt:stream"):
+            status("GET", f"/api/prompts/{name}", 400)
     finally:
         client.close()
         storage.engine.dispose()
@@ -863,7 +848,7 @@ def _schema_program_fixture(test_root):
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes((pg._REPOSITORY_ROOT / relative).read_bytes())
     entries = []
-    for relative, kind in (("prompts/base_prompt.txt", "prompt"), ("prompts/bayes/bayes_v1.json", "bayes")):
+    for relative, kind in (("prompts/base_prompt.txt", "prompt"),):
         result = subprocess.run(["git", "show", "HEAD:" + relative], cwd=pg._REPOSITORY_ROOT,
             capture_output=True, check=True, timeout=15)
         target = program / "defaults" / relative
@@ -902,12 +887,12 @@ def _check_provision(state, port, admin, password, runtime_root, export_fixture=
         schema.create_first_admin(engine,username="seed_admin",password="StrongPassword1!",password_hasher=lambda _:"fixture")
     finally:
         engine.dispose()
-    for table in ("prompt_templates","bayes_profiles"):
+    for table in ("prompt_templates",):
         if _query(port,"aigoofish",admin,password,f"SELECT count(*) FROM public.{table} WHERE owner_id IS NOT NULL") != [(1,)]:
             raise pg.SmokeFailure("first user did not receive seeded resources")
-    samples = _query(port,"aigoofish",admin,password,"SELECT (owner_id IS NULL), count(*) FROM public.bayes_samples GROUP BY owner_id IS NULL")
-    if samples and (len(samples) != 2 or samples[0][1] != samples[1][1]):
-        raise pg.SmokeFailure("first user Bayes sample cardinality mismatch")
+    for table in ("bayes_profiles", "bayes_samples"):
+        if _query(port,"aigoofish",admin,password,f"SELECT count(*) FROM public.{table}") != [(0,)]:
+            raise pg.SmokeFailure("已停用的推荐模型不应初始化数据")
     try:
         provision(str(state.data_root), identifier, environ=environment)
     except ProvisionError:

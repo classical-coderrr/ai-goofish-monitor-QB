@@ -260,14 +260,9 @@ class PortableWorkerPathTests(unittest.TestCase):
                 "reference_file_path = resolve_virtual_task_file(reference_file, owner_id=owner_id, for_write=False)",
                 "reference_file_path=str(reference_file_path)",
             ),
-            "src/web/scheduler.py": (
-                'portable_worker_command("collector", collector_arguments)',
-                "cwd=str(_portable_runtime_paths.data_root)",
-            ),
             "src/web/settings_manager.py": (
                 'portable_worker_command("login", [])',
                 "cwd=str(portable_paths.data_root)",
-                'program_path("prompts", "guide", "bayes_guide.md")',
             ),
             "login.py": (
                 'data_path("state")',

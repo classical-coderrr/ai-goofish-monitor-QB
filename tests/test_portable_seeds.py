@@ -50,15 +50,7 @@ class PortableSeedTests(unittest.TestCase):
     def _fixture(self, parent: Path) -> Path:
         defaults = parent / "defaults"
         prompt = b"portable base prompt\n"
-        bayes = json.dumps({
-            "version": "bayes_v1",
-            "recommendation_fusion": {"weight": 1},
-            "_samples": {
-                "可信": [{"name": "preset", "vector": [1, 2], "source": "preset"}],
-                "不可信": [{"name": "risk", "vector": [3, 4], "source": "preset"}],
-            },
-        }).encode("utf-8")
-        for relative, raw in (("prompts/base_prompt.txt", prompt), ("prompts/bayes/bayes_v1.json", bayes)):
+        for relative, raw in (("prompts/base_prompt.txt", prompt),):
             path = defaults.joinpath(*relative.split("/"))
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(raw)
@@ -66,18 +58,17 @@ class PortableSeedTests(unittest.TestCase):
             "format_version": 1,
             "files": [
                 {"path": "prompts/base_prompt.txt", "kind": "prompt", "size": len(prompt), "sha256": hashlib.sha256(prompt).hexdigest()},
-                {"path": "prompts/bayes/bayes_v1.json", "kind": "bayes", "size": len(bayes), "sha256": hashlib.sha256(bayes).hexdigest()},
             ],
         }
         (defaults / "seed_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
         return defaults
 
-    def test_manifest_only_accepts_the_two_verified_fixed_assets(self) -> None:
+    def test_manifest_only_accepts_the_verified_prompt_asset(self) -> None:
         with self.temporary_directory() as temporary:
             defaults = self._fixture(Path(temporary))
             bundle = load_seed_bundle(defaults)
             self.assertEqual(bundle.prompt_content, "portable base prompt\n")
-            self.assertEqual(bundle.bayes_payload["version"], "bayes_v1")
+            self.assertFalse(hasattr(bundle, "bayes_payload"))
 
             manifest_path = defaults / "seed_manifest.json"
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -86,7 +77,7 @@ class PortableSeedTests(unittest.TestCase):
             with self.assertRaises(PortableSeedError):
                 load_seed_bundle(defaults)
 
-    def test_seed_write_adds_exactly_four_groups_and_two_system_assets(self) -> None:
+    def test_seed_write_adds_exactly_four_groups_and_prompt_only(self) -> None:
         with self.temporary_directory() as temporary:
             bundle = load_seed_bundle(self._fixture(Path(temporary)))
             connection = _Connection()
@@ -95,8 +86,8 @@ class PortableSeedTests(unittest.TestCase):
             self.assertEqual(table_names.count("user_groups"), 4)
             self.assertEqual(table_names.count("group_permissions"), 24)
             self.assertEqual(table_names.count("prompt_templates"), 1)
-            self.assertEqual(table_names.count("bayes_profiles"), 1)
-            self.assertEqual(table_names.count("bayes_samples"), 2)
+            self.assertNotIn("bayes_profiles", table_names)
+            self.assertNotIn("bayes_samples", table_names)
 
     def test_schema_initializer_applies_verified_bundle_only_when_explicitly_supplied(self) -> None:
         with self.temporary_directory() as temporary:

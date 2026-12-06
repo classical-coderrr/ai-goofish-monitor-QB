@@ -547,7 +547,6 @@ async def get_ai_analysis(
     image_paths=None,
     prompt_text="",
     owner_id: str = None,
-    bayes_profile: str = "bayes_v1",
 ):
     """将完整的商品JSON数据和所有图片发送给 AI 进行分析（异步）。"""
     global ai_call_failure_count
@@ -787,23 +786,6 @@ async def get_ai_analysis(
                     from src.visual_filters import enforce_reported_vetoes
                     parsed_response = enforce_reported_vetoes(parsed_response)
                     
-                    # 新增: 计算多维度推荐度
-                    try:
-                        from src.recommendation_scorer import RecommendationScorer
-                        scorer = RecommendationScorer(
-                            owner_id=owner_id,
-                            bayes_profile=bayes_profile,
-                        )
-                        recommendation_result = scorer.calculate(product_data, parsed_response)
-                        parsed_response['recommendation_score_v2'] = recommendation_result
-                        safe_print(f"   [推荐度] 综合推荐度: {recommendation_result['recommendation_score']}分")
-                        safe_print(f"   [推荐度] 贝叶斯: {recommendation_result['bayesian']['score']*100:.1f}分 | "
-                                 f"视觉AI: {recommendation_result['visual_ai']['score']*100:.1f}分 | "
-                                 f"AI置信: {recommendation_result['fusion']['ai_score']:.1f}分")
-                    except Exception as scorer_error:
-                        safe_print(f"   [推荐度] 计算推荐度时出错(不影响主流程): {scorer_error}")
-                        # 推荐度计算失败不影响主流程，继续返回原始AI分析
-
                     if codex_prepared_images:
                         codex_prepared_images.cleanup()
                     
@@ -849,19 +831,6 @@ async def get_ai_analysis(
                             from src.visual_filters import enforce_reported_vetoes
                             parsed_response = enforce_reported_vetoes(parsed_response)
                             
-                            # 新增: 计算多维度推荐度
-                            try:
-                                from src.recommendation_scorer import RecommendationScorer
-                                scorer = RecommendationScorer(
-                                    owner_id=owner_id,
-                                    bayes_profile=bayes_profile,
-                                )
-                                recommendation_result = scorer.calculate(product_data, parsed_response)
-                                parsed_response['recommendation_score_v2'] = recommendation_result
-                                safe_print(f"   [推荐度] 综合推荐度: {recommendation_result['recommendation_score']}分")
-                            except Exception as scorer_error:
-                                safe_print(f"   [推荐度] 计算推荐度时出错: {scorer_error}")
-
                             if codex_prepared_images:
                                 codex_prepared_images.cleanup()
                             

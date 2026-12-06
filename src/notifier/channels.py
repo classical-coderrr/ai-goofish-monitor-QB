@@ -71,31 +71,9 @@ def _format_recommendation_extra(ai_analysis: Optional[Dict[str, Any]]) -> str:
     if isinstance(level, str) and level:
         lines.append(f"🏷️ 推荐等级: {_RECOMMENDATION_LEVEL_TEXT.get(level, level)}")
     
-    # 新版推荐度系统 (v2) - 优先使用
-    rec_v2 = ai_analysis.get("recommendation_score_v2")
-    if isinstance(rec_v2, dict):
-        final_score = rec_v2.get("recommendation_score")
-        fusion = rec_v2.get("fusion", {})
-        bayes = fusion.get("bayesian_score", 0)
-        visual = fusion.get("visual_score", 0)
-        ai_conf = fusion.get("ai_score", 0)
-        
-        if isinstance(final_score, (int, float)):
-            # 评分徽章
-            if final_score >= 80:
-                badge = "⭐⭐⭐"
-            elif final_score >= 60:
-                badge = "⭐⭐"
-            else:
-                badge = "⭐"
-            
-            lines.append(f"📊 综合推荐度: {final_score:.1f}分 {badge}")
-            lines.append(f"   └ 贝叶斯{bayes:.0f} | 视觉{visual:.0f} | AI{ai_conf:.0f}")
-    else:
-        # 降级到旧版置信度显示
-        score = ai_analysis.get("confidence_score")
-        if isinstance(score, (int, float)):
-            lines.append(f"📊 置信度: {float(score):.2f}")
+    score = ai_analysis.get("confidence_score")
+    if isinstance(score, (int, float)):
+        lines.append(f"📊 置信度: {float(score):.2f}")
     
     if not lines:
         return ""

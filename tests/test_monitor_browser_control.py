@@ -306,66 +306,62 @@ class ScraperSnapshotTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ActualLaunchTests(unittest.IsolatedAsyncioTestCase):
-    async def test_manual_and_scheduled_launch_register_and_release_real_children(self):
+    async def test_manual_launch_registers_and_releases_real_children(self):
         from src import browser_preferences
         from src.dify_mardi import integration
-        for scheduled in (False, True):
-            with self.subTest(scheduled=scheduled):
-                source = ROOT / ("src/web/scheduler.py" if scheduled else "src/web/task_manager.py")
-                name = "run_single_task" if scheduled else "start_task_process"
-                node = next(node for node in ast.parse(source.read_text(encoding="utf-8")).body
-                            if isinstance(node, ast.AsyncFunctionDef) and node.name == name)
-                node.decorator_list = []
-                monitors, receivers, processes = [], {}, {}
-                code = (
-                    "import asyncio,os; from src.monitor_browser_control import MonitorBrowserClient\n"
-                    "async def main():\n"
-                    " done=asyncio.Event()\n"
-                    " async def state():\n"
-                    "  done.set(); return {'status':'snapshot','account_key':os.environ['GOOFISH_OWNER_ID']}\n"
-                    " client=MonitorBrowserClient(state).start()\n"
-                    " try:\n"
-                    "  await done.wait(); await asyncio.sleep(.2)\n"
-                    " finally: await client.close()\n"
-                    "asyncio.run(main())\n"
-                )
+        source = ROOT / "src/web/task_manager.py"
+        name = "start_task_process"
+        node = next(node for node in ast.parse(source.read_text(encoding="utf-8")).body
+                    if isinstance(node, ast.AsyncFunctionDef) and node.name == name)
+        node.decorator_list = []
+        monitors, receivers, processes = [], {}, {}
+        code = (
+            "import asyncio,os; from src.monitor_browser_control import MonitorBrowserClient\n"
+            "async def main():\n"
+            " done=asyncio.Event()\n"
+            " async def state():\n"
+            "  done.set(); return {'status':'snapshot','account_key':os.environ['GOOFISH_OWNER_ID']}\n"
+            " client=MonitorBrowserClient(state).start()\n"
+            " try:\n"
+            "  await done.wait(); await asyncio.sleep(.2)\n"
+            " finally: await client.close()\n"
+            "asyncio.run(main())\n"
+        )
 
-                def receive(process, _):
-                    receivers[process] = asyncio.create_task(process.communicate())
+        def receive(process, _):
+            receivers[process] = asyncio.create_task(process.communicate())
 
-                async def drain(process):
-                    stdout, stderr = await receivers.pop(process)
-                    self.assertEqual(stdout + stderr, b"")
+        async def drain(process):
+            stdout, stderr = await receivers.pop(process)
+            self.assertEqual(stdout + stderr, b"")
 
-                namespace = {"asyncio": asyncio, "os": os, "sys": sys, "HTTPException": HTTPException,
-                             "_portable_runtime_paths": None, "logger": Mock(),
-                             "_make_process_key": lambda *args: "合成任务", "_build_runtime_task_config": AsyncMock(return_value=""),
-                             "_apply_owner_ai_env_overrides": lambda *_: None,
-                             "get_storage": lambda: SimpleNamespace(get_task_by_name=lambda *args, **kw: {}),
-                             "portable_worker_command": lambda *args: [sys.executable, "-B", "-c", code],
-                             "portable_worker_environment": lambda env: dict(env),
-                             "start_output_receiver": receive, "drain_output": drain,
-                             "track_monitor": monitors.append, "update_task_running_status": AsyncMock()}
-                exec(compile(ast.Module(body=[node], type_ignores=[]), str(source), "exec",
-                             flags=__future__.annotations.compiler_flag), namespace)
-                with patch.object(integration, "prepare", AsyncMock(return_value=None)), \
-                     patch.object(control, "desktop_available", return_value=True), \
-                     patch.object(browser_preferences, "apply_browser_environment", lambda *_: None):
-                    args = [1, "任务", processes]
-                    if scheduled:
-                        args.append(namespace["update_task_running_status"])
-                    await namespace[name](*args, owner_id="合成用户")
-                    process = processes["合成任务"]
-                    try:
-                        self.assertEqual((await process._browser_control_run.request())["account_key"], "合成用户")
-                        await asyncio.wait_for(process.wait(), 3)
-                        self.assertEqual(process.returncode, 0)
-                    finally:
-                        if process.returncode is None:
-                            process.terminate()
-                        await asyncio.gather(*monitors)
-                    self.assertFalse(processes)
-                    self.assertFalse(control.hub.runs)
+        namespace = {"asyncio": asyncio, "os": os, "sys": sys, "HTTPException": HTTPException,
+                     "_portable_runtime_paths": None, "logger": Mock(),
+                     "_make_process_key": lambda *args: "合成任务", "_build_runtime_task_config": AsyncMock(return_value=""),
+                     "_apply_owner_ai_env_overrides": lambda *_: None,
+                     "get_storage": lambda: SimpleNamespace(get_task_by_name=lambda *args, **kw: {}),
+                     "portable_worker_command": lambda *args: [sys.executable, "-B", "-c", code],
+                     "portable_worker_environment": lambda env: dict(env),
+                     "start_output_receiver": receive, "drain_output": drain,
+                     "track_monitor": monitors.append, "update_task_running_status": AsyncMock()}
+        exec(compile(ast.Module(body=[node], type_ignores=[]), str(source), "exec",
+                     flags=__future__.annotations.compiler_flag), namespace)
+        with patch.object(integration, "prepare", AsyncMock(return_value=None)), \
+             patch.object(control, "desktop_available", return_value=True), \
+             patch.object(browser_preferences, "apply_browser_environment", lambda *_: None):
+            args = [1, "任务", processes]
+            await namespace[name](*args, owner_id="合成用户")
+            process = processes["合成任务"]
+            try:
+                self.assertEqual((await process._browser_control_run.request())["account_key"], "合成用户")
+                await asyncio.wait_for(process.wait(), 3)
+                self.assertEqual(process.returncode, 0)
+            finally:
+                if process.returncode is None:
+                    process.terminate()
+                await asyncio.gather(*monitors)
+            self.assertFalse(processes)
+            self.assertFalse(control.hub.runs)
         await control.hub.close()
 
     def test_portable_worker_keeps_control_identity(self):

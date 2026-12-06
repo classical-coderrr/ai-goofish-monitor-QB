@@ -1348,7 +1348,7 @@
             const target = state.targets[Number(el('pw-target').value)];
             if (!target || state.run?.status !== 'completed' || state.run?.can_apply === false) return;
             const result = await request(`/runs/${state.runId}/apply`, { method: 'POST', body: JSON.stringify(target) });
-            notice(result.history_saved && result.scheduler_refreshed ? `提示词已应用到“${target.task_name}”。` : `提示词已应用到“${target.task_name}”，但${!result.history_saved ? '应用历史保存失败' : '调度刷新失败'}，请检查运行日志。`, result.history_saved && result.scheduler_refreshed ? 'info' : 'error');
+            notice(result.history_saved ? `提示词已应用到“${target.task_name}”。` : `提示词已应用到“${target.task_name}”，但应用历史保存失败，请检查运行日志。`, result.history_saved ? 'info' : 'error');
             await refreshTargets();
         }));
         el('pw-history-items').addEventListener('click', safeAction(async event => {

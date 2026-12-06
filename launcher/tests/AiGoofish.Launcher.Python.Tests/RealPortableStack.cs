@@ -205,7 +205,7 @@ internal static class RealPortableStack
     private static async Task WriteSeedFixturesAsync(string repository, string app)
     {
         var entries = new List<object>();
-        foreach (var relative in new[] { "prompts/base_prompt.txt", "prompts/bayes/bayes_v1.json" })
+        foreach (var relative in new[] { "prompts/base_prompt.txt" })
         {
             var start = new ProcessStartInfo("git") {
                 UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = repository,
@@ -223,7 +223,7 @@ internal static class RealPortableStack
             var destination = Path.Combine(app, "defaults", relative);
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
             File.WriteAllBytes(destination, bytes);
-            entries.Add(new { path = relative, kind = relative.EndsWith(".json") ? "bayes" : "prompt",
+            entries.Add(new { path = relative, kind = "prompt",
                 size = bytes.Length, sha256 = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant() });
         }
         File.WriteAllText(Path.Combine(app,"defaults","seed_manifest.json"),

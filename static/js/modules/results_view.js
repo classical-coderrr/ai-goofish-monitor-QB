@@ -125,8 +125,6 @@ async function initializeResultsView() {
     const reprocessItemInput = document.getElementById('reprocess-item-id');
     const reprocessItemBtn = document.getElementById('reprocess-item-id-btn');
     const resetHistoryBtn = document.getElementById('reset-dedup-history-btn');
-    const feedbackTrustedBtn = document.getElementById('feedback-trusted-btn');
-    const feedbackUntrustedBtn = document.getElementById('feedback-untrusted-btn');
     const selectToggleBtn = document.getElementById('toggle-results-selection');
     const sortBySelector = document.getElementById('sort-by-selector');
     const sortOrderSelector = document.getElementById('sort-order-selector');
@@ -135,35 +133,6 @@ async function initializeResultsView() {
     const enterSelectionBtn = document.getElementById('enter-selection-mode-btn');
     const exitSelectionBtn = document.getElementById('exit-selection-mode-btn');
     const selectionModePanel = document.getElementById('selection-mode-panel');
-
-    const readCardFeedbackContext = (card) => {
-        if (!card) return null;
-        const resultId = String(card.dataset.itemId || '').trim();
-        if (!resultId) return null;
-
-        let productData = {};
-        try {
-            productData = card.dataset.feedbackPayload ? JSON.parse(card.dataset.feedbackPayload) : {};
-        } catch (error) {
-            productData = {};
-        }
-
-        const profileVersion = String(
-            card.dataset.feedbackProfile
-            || productData?.profile_version
-            || productData?.bayes_profile
-            || productData?.ml_precalc?.bayes?.profile
-            || productData?.ml_precalc?.bayes?.version
-            || 'bayes_v1'
-        ).trim();
-
-        return {
-            result_id: resultId,
-            product_data: productData,
-            keyword: String(card.dataset.feedbackKeyword || '').trim() || null,
-            profile_version: profileVersion || 'bayes_v1',
-        };
-    };
 
     const fileData = await fetchResultFiles();
     if (fileData?.dedup_history_supported) {
@@ -271,8 +240,6 @@ async function initializeResultsView() {
             selectToggleBtn.textContent = checkedBoxes.length === checkboxes.length && checkboxes.length > 0 ? '取消全选' : '全选';
             selectToggleBtn.disabled = checkboxes.length === 0;
             updateDeleteButtonState();
-            if (feedbackTrustedBtn) feedbackTrustedBtn.disabled = checkedBoxes.length === 0;
-            if (feedbackUntrustedBtn) feedbackUntrustedBtn.disabled = checkedBoxes.length === 0;
             if (reprocessBtn) reprocessBtn.disabled = checkedBoxes.length === 0;
             // 更新选中计数徽章
             const badge = document.getElementById('selection-count-badge');
@@ -382,86 +349,6 @@ async function initializeResultsView() {
             }
         });
 
-        const submitBatchFeedbackByType = async (feedbackType) => {
-            const checkedBoxes = Array.from(document.querySelectorAll('.result-select-checkbox:checked'));
-            if (!checkedBoxes.length) {
-                Notification.warning('请先勾选要反馈的商品');
-                return;
-            }
-
-            const selectedCards = checkedBoxes
-                .map(checkbox => checkbox.closest('.result-card'))
-                .filter(card => !!card);
-
-            const feedbacks = selectedCards
-                .map(card => {
-                    const context = readCardFeedbackContext(card);
-                    if (!context) return null;
-                    return {
-                        result_id: context.result_id,
-                        feedback_type: feedbackType,
-                        product_data: context.product_data,
-                        profile_version: context.profile_version,
-                    };
-                })
-                .filter(item => !!item);
-
-            if (!feedbacks.length) {
-                Notification.warning('未识别到有效商品ID，无法批量反馈');
-                return;
-            }
-
-            const confirmMessage = feedbackType === 'trusted'
-                ? `确定将选中的 ${feedbacks.length} 条结果标记为可信吗？`
-                : `确定将选中的 ${feedbacks.length} 条结果标记为不可信吗？标记成功后会从结果查看中移除。`;
-            const confirmResult = await Notification.confirm(confirmMessage);
-            if (!confirmResult.isConfirmed) {
-                return;
-            }
-
-            if (feedbackTrustedBtn) feedbackTrustedBtn.disabled = true;
-            if (feedbackUntrustedBtn) feedbackUntrustedBtn.disabled = true;
-
-            const result = await submitBayesBatchFeedback({ feedbacks });
-
-            if (feedbackTrustedBtn) feedbackTrustedBtn.disabled = false;
-            if (feedbackUntrustedBtn) feedbackUntrustedBtn.disabled = false;
-
-            if (!result) {
-                updateSelectionControls();
-                return;
-            }
-
-            const stats = result.stats || {};
-            const successCount = Number(stats.success || 0);
-            const failedCount = Number(stats.failed || 0);
-
-            checkedBoxes.forEach(checkbox => {
-                checkbox.checked = false;
-            });
-            if (successCount > 0) {
-                await fetchAndRenderResults({ force: true });
-            } else {
-                updateSelectionControls();
-            }
-
-            if (failedCount > 0) {
-                Notification.warning(`批量反馈完成：成功 ${successCount} 条，失败 ${failedCount} 条`);
-                return;
-            }
-            Notification.success(`批量反馈成功：${successCount} 条`);
-        };
-
-        if (feedbackTrustedBtn) {
-            feedbackTrustedBtn.addEventListener('click', async () => {
-                await submitBatchFeedbackByType('trusted');
-            });
-        }
-        if (feedbackUntrustedBtn) {
-            feedbackUntrustedBtn.addEventListener('click', async () => {
-                await submitBatchFeedbackByType('untrusted');
-            });
-        }
 
         // ============== 选择模式进入/退出 ==============
         let isSelectionMode = false;

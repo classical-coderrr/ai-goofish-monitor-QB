@@ -91,31 +91,31 @@ class AnalysisCallSiteTests(unittest.IsolatedAsyncioTestCase):
 
     async def analyze(self, owner="owner-a"):
         return await self.namespace["get_ai_analysis"](
-            self.product, prompt_text="fixture JSON", owner_id=owner, bayes_profile="fixture-bayes",
+            self.product, prompt_text="fixture JSON", owner_id=owner,
         )
 
-    async def test_standard_answer_preserves_score_and_owner(self):
+    async def test_standard_answer_preserves_ai_output_without_fusion(self):
         original = valid_analysis()
         self.create.return_value = response(json.dumps(original, ensure_ascii=False))
         result = await self.analyze()
         self.assertEqual({key: result[key] for key in original}, original)
-        self.assertEqual(result["recommendation_score_v2"]["recommendation_score"], 74)
-        self.scorer.assert_called_once_with(owner_id="owner-a", bayes_profile="fixture-bayes")
+        self.assertNotIn("recommendation_score_v2", result)
+        self.scorer.assert_not_called()
         self.create.assert_awaited_once()
         self.assertEqual(self.create.call_args.kwargs["temperature"], 0.1)
         self.assertEqual(self.create.call_args.kwargs["response_format"], {"type": "json_object"})
 
-    async def test_text_parts_reach_existing_score_validation(self):
+    async def test_text_parts_reach_ai_validation_without_fusion(self):
         text = json.dumps(valid_analysis(), ensure_ascii=False)
         self.create.return_value = response([
             {"type": "text", "text": text[:20]}, {"type": "text", "text": text[20:]},
         ])
         self.assertTrue((await self.analyze())["is_recommended"])
-        self.scorer.return_value.calculate.assert_called_once()
+        self.scorer.assert_not_called()
 
     async def test_markdown_still_uses_existing_json_cleanup(self):
         self.create.return_value = response("```json\n" + json.dumps(valid_analysis()) + "\n```")
-        self.assertEqual((await self.analyze())["recommendation_score_v2"]["recommendation_score"], 74)
+        self.assertNotIn("recommendation_score_v2", await self.analyze())
         self.create.assert_awaited_once()
 
     async def test_empty_then_valid_uses_existing_retry(self):
@@ -154,11 +154,12 @@ class AnalysisCallSiteTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.create.await_count, 3)
         self.scorer.assert_not_called()
 
-    async def test_concurrent_success_does_not_change_owner_forwarding(self):
+    async def test_concurrent_success_preserves_independent_ai_results(self):
         self.create.return_value = response(json.dumps(valid_analysis()))
         results = await asyncio.gather(self.analyze("owner-a"), self.analyze("owner-b"))
         self.assertEqual(len(results), 2)
-        self.assertEqual({call.kwargs["owner_id"] for call in self.scorer.call_args_list}, {"owner-a", "owner-b"})
+        self.scorer.assert_not_called()
+        self.assertTrue(all(result["is_recommended"] for result in results))
         self.assertEqual(self.create.await_count, 2)
 
 

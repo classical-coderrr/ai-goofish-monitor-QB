@@ -29,15 +29,9 @@ function countValidAccounts(accounts) {
     return accounts.filter(account => account && account.cookie_status === 'valid').length;
 }
 
-function countQueuedSchedules(scheduledJobs) {
-    if (!Array.isArray(scheduledJobs)) return 0;
-    return scheduledJobs.filter(job => !Boolean(job && job.is_running === true)).length;
-}
-
 function refreshSidebarStatsBadges() {
     setSidebarCountBadge('nav-count-tasks', countRunningTasks(latestTasks));
     setSidebarCountBadge('nav-count-accounts', countValidAccounts(latestAccounts));
-    setSidebarCountBadge('nav-count-scheduled', countQueuedSchedules(latestScheduledJobs));
 }
 
 async function refreshSidebarStatsData() {
@@ -51,11 +45,8 @@ async function refreshSidebarStatsData() {
         if (canAccessSection('accounts')) {
             requests.push(fetchAccounts());
         }
-        if (canAccessSection('scheduled')) {
-            requests.push(fetchScheduledJobs());
-        }
         if (requests.length > 0) {
-            // 并行刷新三类统计数据，避免阻塞导航交互
+            // 并行刷新统计数据，避免阻塞导航交互
             await Promise.all(requests);
         }
     } catch (_) {
@@ -243,12 +234,8 @@ async function navigateTo(hash) {
             await initializeLogsView();
         } else if (sectionId === 'notifications') {
             await initializeNotificationsView();
-        } else if (sectionId === 'model-management') {
-            await initializeModelManagementView();
         } else if (sectionId === 'settings') {
             await initializeSettingsView();
-        } else if (sectionId === 'scheduled') {
-            await initializeScheduledView();
         } else if (sectionId === 'accounts') {
             await initializeAccountsView();
         } else if (sectionId === 'user-data') {
@@ -260,114 +247,6 @@ async function navigateTo(hash) {
     } else {
         navMainContent.innerHTML = '<section class="content-section active"><h2>页面未找到</h2></section>';
     }
-}
-
-async function initializeScheduledView() {
-    const container = document.getElementById('scheduled-table-container');
-    const refreshBtn = document.getElementById('refresh-scheduled-btn');
-
-    const refreshScheduledJobs = async () => {
-        const data = await fetchScheduledJobs();
-        if (container) {
-            renderScheduledInto(container, data, refreshScheduledJobs);
-            attachScheduledEventListeners();
-        }
-    };
-
-    const attachScheduledEventListeners = () => {
-        // Cron 输入框失去焦点时保存
-        container.querySelectorAll('.cron-input').forEach(input => {
-            let isSelectingText = false;
-            let originalValue = input.value;
-
-
-            input.addEventListener('mousedown', () => {
-                isSelectingText = true;
-                originalValue = input.value;
-            });
-
-
-            const handleMouseUp = () => {
-
-                setTimeout(() => {
-                    isSelectingText = false;
-                }, 50);
-            };
-            document.addEventListener('mouseup', handleMouseUp);
-
-            input.addEventListener('blur', async (e) => {
-
-                if (isSelectingText) {
-                    e.preventDefault();
-
-                    setTimeout(() => {
-                        input.focus();
-                    }, 10);
-                    return;
-                }
-
-                const row = e.target.closest('[data-task-id]');
-                const taskId = row.dataset.taskId;
-                const newCron = e.target.value.trim();
-
-                const result = await updateScheduledJobCron(taskId, newCron);
-                if (result) {
-                    await refreshScheduledJobs();
-                }
-            });
-
-            // 按回车键也保存
-            input.addEventListener('keypress', (e) => {
-                if (e.key === 'Enter') {
-                    isSelectingText = false;
-                    e.target.blur();
-                }
-            });
-        });
-
-        // 跳过本次按钮
-        container.querySelectorAll('.skip-job-btn').forEach(btn => {
-            btn.addEventListener('click', async () => {
-                const jobId = btn.dataset.jobId;
-                const result = await skipScheduledJob(jobId);
-                if (result) {
-                    await refreshScheduledJobs();
-                }
-            });
-        });
-
-        // 立刻执行按钮
-        container.querySelectorAll('.run-now-btn').forEach(btn => {
-            btn.addEventListener('click', async () => {
-                const jobId = btn.dataset.jobId;
-                const result = await runScheduledJobNow(jobId);
-                if (result) {
-                    Notification.success(result.message || '已触发立刻执行');
-                }
-            });
-        });
-
-        // 取消任务按钮
-        container.querySelectorAll('.cancel-job-btn').forEach(btn => {
-            btn.addEventListener('click', async () => {
-                const taskId = btn.dataset.taskId;
-                const confirmResult = await Notification.confirm('任务将从定时调度中移除，确定要取消此任务吗？');
-                if (confirmResult.isConfirmed) {
-                    const cancelResult = await cancelScheduledTask(taskId);
-                    if (cancelResult) {
-                        Notification.success(cancelResult.message || '定时任务已取消');
-                        await refreshScheduledJobs();
-                    }
-                }
-            });
-        });
-    };
-
-    if (refreshBtn) {
-        refreshBtn.addEventListener('click', refreshScheduledJobs);
-    }
-
-    await refreshScheduledJobs();
 }
 
 // --- 账号管理视图 ---

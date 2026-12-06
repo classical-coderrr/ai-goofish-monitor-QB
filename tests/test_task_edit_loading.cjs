@@ -64,7 +64,7 @@ function harness() {
 }
 
 const task = name => ({task_name: name, region: '', bound_account: `账号${name}`,
-    bayes_profile: `参数${name}`, ai_prompt_base_file: `prompts/${name}.txt`,
+    ai_prompt_base_file: `prompts/${name}.txt`,
     ai_prompt_criteria_file: `criteria/${name}.txt`, workflow_binding: {enabled: true, workflow_id: name}});
 
 test('编辑框立即显示，各选项并行发起请求', async () => {
@@ -72,13 +72,12 @@ test('编辑框立即显示，各选项并行发起请求', async () => {
     const pending = h.context.window.openEditTaskModal(task('甲'), 1);
     assert.equal(h.get('edit-task-modal').style.display, 'flex');
     assert.equal(h.get('edit-task-name').value, '甲');
-    assert.equal(h.requests.length, 6);
+    assert.equal(h.requests.length, 5);
     assert.equal(h.get('save-edit-task-btn').disabled, false);
     assert.equal(h.get('edit-bound-account').disabled, true);
     await h.settle(); await pending;
     assert.equal(h.get('edit-bound-account').disabled, false);
     assert.equal(h.get('edit-bound-account').value, '账号甲');
-    assert.equal(h.get('edit-bayes-profile').value, '参数甲');
     assert.equal(h.get('edit-reference-file-selector').value, '甲.txt');
 });
 
@@ -86,12 +85,12 @@ test('快速切换后，旧响应不能覆盖新任务、绑定或标准', async
     const h = harness();
     const first = h.context.window.openEditTaskModal(task('甲'), 1);
     const second = h.context.window.openEditTaskModal(task('乙'), 2);
-    await h.settle(6); await second;
+    await h.settle(5); await second;
     await h.settle(0); await first;
     assert.equal(h.get('edit-task-name').value, '乙');
     assert.equal(h.get('edit-bound-account').value, '账号乙');
     assert.equal(h.get('edit-workflow-id').value, '乙');
-    assert.equal(h.get('edit-criteria-content').value, '标准6');
+    assert.equal(h.get('edit-criteria-content').value, '标准5');
 });
 
 test('加载中或加载失败时保存，只更新基本字段，保留所有未加载配置', async () => {
@@ -104,7 +103,7 @@ test('加载中或加载失败时保存，只更新基本字段，保留所有�
         assert.equal(h.saved.length, 1);
         const {data} = h.saved[0];
         assert.equal(data.task_name, '修改名称');
-        for (const field of ['bound_account', 'workflow_binding', 'region', 'bayes_profile', 'ai_prompt_base_file']) {
+        for (const field of ['bound_account', 'workflow_binding', 'region', 'ai_prompt_base_file']) {
             assert.equal(Object.hasOwn(data, field), false, field);
         }
         assert.equal(h.requests.some(r => r.options?.method === 'PUT'), false);
@@ -118,14 +117,14 @@ test('关闭后重新打开，不被旧的关闭延时或加载响应隐藏与�
     h.get('cancel-edit-task-btn').events.click();
     const second = h.context.window.openEditTaskModal(task('乙'), 2);
     for (const {fn, delay} of [...h.timers.values()]) if (delay === 300) fn();
-    await h.settle(6); await second;
+    await h.settle(5); await second;
     await h.settle(0); await first;
     assert.equal(h.get('edit-task-modal').style.display, 'flex');
     assert.equal(h.get('edit-task-form').resets || 0, 0);
     assert.equal(h.get('edit-task-name').value, '乙');
 });
 
-test('选项加载完成后，修改后的账号、工作流、参数和AI标准正常保存', async () => {
+test('选项加载完成后，修改后的账号、工作流和AI标准正常保存', async () => {
     const h = harness();
     const pending = h.context.window.openEditTaskModal({
         ...task('甲'), image_prefilter_enabled: true, image_prefilter_requirement: '红色吊牌',
@@ -133,7 +132,6 @@ test('选项加载完成后，修改后的账号、工作流、参数和AI标准
     await h.settle(); await pending;
     h.get('edit-bound-account').value = '新账号';
     h.get('edit-workflow-id').value = '新工作流';
-    h.get('edit-bayes-profile').value = '新参数';
     h.get('edit-criteria-content').value = '新标准';
     const saving = h.get('save-edit-task-btn').events.click();
     await new Promise(setImmediate);
@@ -142,7 +140,6 @@ test('选项加载完成后，修改后的账号、工作流、参数和AI标准
     assert.equal(h.saved[0].data.workflow_binding.workflow_id, '新工作流');
     assert.equal(Object.hasOwn(h.saved[0].data, 'image_prefilter_enabled'), false);
     assert.equal(Object.hasOwn(h.saved[0].data, 'image_prefilter_requirement'), false);
-    assert.equal(h.saved[0].data.bayes_profile, '新参数');
     const put = h.requests.find(r => r.options?.method === 'PUT');
     assert.ok(put);
     assert.deepEqual(JSON.parse(put.options.body), {content: '新标准'});

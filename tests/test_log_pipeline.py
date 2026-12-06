@@ -342,13 +342,12 @@ for file in root.glob("*.log"):
     assert (log_root / "detail.closed").exists()
 
 
-@pytest.mark.parametrize("scheduled", [False, True])
 @pytest.mark.parametrize("status_write_fails", [False, True])
-def test_launch_paths_drain_before_exit_even_if_start_status_fails(writer, scheduled, status_write_fails):
+def test_manual_launch_drains_before_exit_even_if_start_status_fails(writer, status_write_fails):
     """运行真实启动函数和真实子进程，仅替换存储及采集业务入口。"""
     from fastapi import HTTPException
-    source = Path("src/web/scheduler.py" if scheduled else "src/web/task_manager.py")
-    function_name = "run_single_task" if scheduled else "start_task_process"
+    source = Path("src/web/task_manager.py")
+    function_name = "start_task_process"
     tree = ast.parse(source.read_text(encoding="utf-8"))
     function = next(node for node in tree.body if isinstance(node, ast.AsyncFunctionDef) and node.name == function_name)
     statuses = []
@@ -376,9 +375,7 @@ def test_launch_paths_drain_before_exit_even_if_start_status_fails(writer, sched
 
     async def scenario():
         args = [1, "启动验收", processes]
-        if scheduled:
-            args.append(status)
-        if status_write_fails and not scheduled:
+        if status_write_fails:
             with pytest.raises(HTTPException):
                 await namespace[function_name](*args)
         else:

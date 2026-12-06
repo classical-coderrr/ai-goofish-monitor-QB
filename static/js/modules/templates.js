@@ -66,8 +66,6 @@ var templates = {
                             </div>
                             <div class="filter-group">
                                 <div class="results-batch-actions">
-                                    <button id="feedback-trusted-btn" class="control-button success-btn" disabled>👍 批量可信</button>
-                                    <button id="feedback-untrusted-btn" class="control-button warning-btn" disabled>👎 批量不可信</button>
                                     <button id="reprocess-results-btn" class="control-button warning-btn hidden" disabled>重新处理选中商品</button>
                                     <button id="delete-results-btn" class="control-button danger-btn" disabled>🗑️ 删除结果</button>
                                 </div>
@@ -273,60 +271,6 @@ var templates = {
                 </div>
                 <div class="settings-tab-panel" id="settings-tab-generic" data-tab="settings-tab-generic" role="tabpanel" hidden>
                     <div id="generic-settings-panel"></div>
-                </div>
-            </section>`,
-    'model-management': () => `
-            <section id="model-management-section" class="content-section">
-                <h2>模型管理</h2>
-                <div class="settings-tabs" role="tablist" aria-label="模型管理分组">
-                    <button type="button" class="settings-tab active" data-tab="settings-tab-prompt" role="tab" aria-controls="settings-tab-prompt" aria-selected="true">Prompt 管理</button>
-                    <button type="button" class="settings-tab" data-tab="settings-tab-bayes" role="tab" aria-controls="settings-tab-bayes" aria-selected="false">Bayes 管理</button>
-                </div>
-                <div class="settings-tab-panel active" id="settings-tab-prompt" data-tab="settings-tab-prompt" role="tabpanel">
-                    <div class="settings-card">
-                        <h3>Prompt 管理</h3>
-                        <div class="prompt-manager">
-                            <div class="prompt-list-container">
-                                <label for="prompt-selector">选择要编辑的 Prompt:</label>
-                                <select id="prompt-selector"><option>加载中...</option></select>
-                            </div>
-                            <div class="prompt-editor-container">
-                                <textarea id="prompt-editor" spellcheck="false" disabled placeholder="请先从上方选择一个 Prompt 文件进行编辑..."></textarea>
-                                <button id="save-prompt-btn" class="control-button primary-btn" disabled>保存更改</button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-                <div class="settings-tab-panel" id="settings-tab-bayes" data-tab="settings-tab-bayes" role="tabpanel" hidden>
-                    <div id="bayes-visual-manager-container">
-                        <div class="bayes-toolbar">
-                            <div class="bayes-version-selector">
-                                <label for="bayes-version-select">版本:</label>
-                                <select id="bayes-version-select">
-                                    <option value="bayes_v1" selected>bayes_v1</option>
-                                </select>
-                            </div>
-                            <div class="bayes-actions">
-                                <button id="bayes-copy-btn" class="control-button success-btn">复制</button>
-                                <button id="bayes-delete-btn" class="control-button danger-btn">删除</button>
-                                <button id="bayes-reset-btn" class="control-button outline-dark-btn">重置</button>
-                                <button id="bayes-save-btn" class="control-button primary-btn">保存</button>
-                            </div>
-                        </div>
-                        <div id="bayes-cards-container">
-                            <!-- 卡片将由 bayes_visual_manager.js 动态生成 -->
-                        </div>
-                    </div>
-                </div>
-            </section>`,
-    scheduled: () => `
-            <section id="scheduled-section" class="content-section">
-                <div class="section-header">
-                    <h2>定时任务</h2>
-                    <button id="refresh-scheduled-btn" class="control-button" style="background-color: #52c41a; border-color: #52c41a; color: white;">🔄 刷新</button>
-                </div>
-                <div id="scheduled-table-container">
-                    <p>正在加载定时任务...</p>
                 </div>
             </section>`,
     accounts: () => `
